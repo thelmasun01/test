@@ -4,6 +4,10 @@ A buildless English/Chinese 4D-STEM benchmark designer. The existing repository 
 
 Run locally with `python3 scripts/serve.py`, then open **http://127.0.0.1:8766/test/diffraction-studio/**. No npm install or build is required. The browser uses a module worker for on-demand 256² frames from the exact 128² float64 flower. The eight cases combine circular / fabricated 2-, 3-, 4-ring masks with two stopper states. Scientific assumptions, axes, dose normalization and mask reconstruction uncertainties are visible in both languages.
 
+## Interface
+
+The workbench uses a purple palette with compact controls. Crystal metadata and the C2 aperture definition are available on demand; sampling warnings and export instructions stay visible when relevant. Corner arrows show sample/scan +x right and +y up, and aligned reciprocal +qₓ right and +qᵧ up. The strain map uses violet for compression and magenta for tension, with a neutral zero; display colors and overlays do not change exported numeric data.
+
 ## Convergence and real-space position
 
 The default convergence semiangle is **1 mrad** (about **4.98 px radius** at 200 kV and 0.008 Å⁻¹/px). Change the semiangle with the number box or slider. Radius derives from the chosen angle, energy and detector sampling; it is no longer an independent setting. Under-resolved bullseye rings/supports produce a warning below 2 pixels in the controls, matrix and export dialog. Their sampling diagnostics are saved only with private truth. Very small disks can clip the fixed dose at uint16; the preview reports clipping. Overlapping disks are rejected because the model assumes isolated disks.

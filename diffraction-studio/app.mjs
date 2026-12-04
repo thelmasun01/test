@@ -17,9 +17,10 @@ function zone(){return crystalFor(c,assets).zones.find(z=>z.id===c.zone);}
 function show(p){page=p;for(const id of ['work','matrix','method'])$(id).hidden=id!==p;document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===p);b.setAttribute('aria-current',b.dataset.page===p?'page':'false');});labelize();sync();}
 function labelize(){
  document.documentElement.lang=cn?'zh-CN':'en';document.querySelectorAll('[data-en]').forEach(e=>e.textContent=tr(e.dataset.en,e.dataset.cn));$('lang').textContent=cn?'English':'中文';
- const titles={work:['Explore the diffraction field.','探索应变场中的衍射。'],matrix:['A controlled comparison.','配对条件，受控比较。'],method:['A transparent benchmark.','方法清晰，结果可复现。']};
- const intros={work:['Choose a probe. Select a scan point. See how the reciprocal lattice responds.','选择探针与扫描点，观察倒易晶格的响应。'],matrix:['Four apertures. Two stopper states. One shared specimen.','四种光阑，两种挡束器状态，同一样品。'],method:['Scientific assumptions, exact inputs and reproducible exports.','科学假设、精确输入与可复现的数据导出。']};
- $('pageTitle').textContent=tr(...titles[page]);$('intro').textContent=tr(...intros[page]);
+ const titles={work:['Diffraction workbench','衍射工作台'],matrix:['Case matrix','条件矩阵'],method:['Method & sources','方法与来源']};
+ $('pageTitle').textContent=tr(...titles[page]);
+ document.querySelectorAll('[data-title-en]').forEach(e=>e.title=tr(e.dataset.titleEn,e.dataset.titleCn));
+ document.querySelectorAll('[data-aria-en]').forEach(e=>e.setAttribute('aria-label',tr(e.dataset.ariaEn,e.dataset.ariaCn)));
  for(const o of $('aperture').options)o.text=apertureName(o.value);
  const stream=!!window.showDirectoryPicker;
  $('dataDL').textContent=stream?tr('Choose folder · full NPY / 2 GiB','选择文件夹 · 完整 NPY / 2 GiB'):tr('Download full-cube HDF5 exporter','下载完整 HDF5 数据导出器');
@@ -70,26 +71,20 @@ function syncCalibration(){
  if(linked||document.activeElement!==$('convergence'))$('convergence').value=Number.isFinite(angle)?Number(angle.toPrecision(10)):'';
  if(!linked)$('convergenceRange').value=c.convergenceMrad;
 }
-function bitmap(data){const canvas=document.createElement('canvas');canvas.width=N;canvas.height=N;const g=canvas.getContext('2d'),im=g.createImageData(N,N);const colors=[[8,20,26],[20,41,49],[38,67,72],[67,95,89],[137,124,85],[215,164,100],[255,222,162]];
+function bitmap(data){const canvas=document.createElement('canvas');canvas.width=N;canvas.height=N;const g=canvas.getContext('2d'),im=g.createImageData(N,N);const colors=[[19,14,31],[39,26,61],[64,40,96],[98,58,139],[147,95,185],[202,153,228],[247,232,255]];
  for(let i=0;i<data.length;i++){const v=Math.min(5.999,Math.log1p(data[i])/Math.log(5001)*6),k=Math.floor(v),t=v-k;for(let j=0;j<3;j++)im.data[4*i+j]=colors[k][j]*(1-t)+colors[k+1][j]*t;im.data[4*i+3]=255;}g.putImageData(im,0,0);return canvas;}
-function paintPattern(canvas,result,overlay=false){const g=canvas.getContext('2d'),scale=canvas.width/N;g.imageSmoothingEnabled=false;g.drawImage(bitmap(result.data),0,0,canvas.width,canvas.height);if(overlay){g.strokeStyle='#70e0db';g.fillStyle='#9ff8ef';g.lineWidth=1.2;g.font=`${Math.max(9,canvas.width/55)}px monospace`;for(const p of result.coords){g.beginPath();g.arc((p.x+.5)*scale,(p.y+.5)*scale,(diskRadius(c)+1)*scale,0,2*Math.PI);g.stroke();g.fillText(p.hkl.join(' '),(p.x+diskRadius(c)+1)*scale,(p.y+.5)*scale);}}}
+function paintPattern(canvas,result,overlay=false){const g=canvas.getContext('2d'),scale=canvas.width/N;g.imageSmoothingEnabled=false;g.drawImage(bitmap(result.data),0,0,canvas.width,canvas.height);if(overlay){g.strokeStyle='#d2b2ff';g.fillStyle='#ecdfff';g.lineWidth=1.2;g.font=`${Math.max(9,canvas.width/55)}px monospace`;for(const p of result.coords){g.beginPath();g.arc((p.x+.5)*scale,(p.y+.5)*scale,(diskRadius(c)+1)*scale,0,2*Math.PI);g.stroke();g.fillText(p.hkl.join(' '),(p.x+diskRadius(c)+1)*scale,(p.y+.5)*scale);}}}
 function updateSampling(){
  try{
  const info=sampling(c,zone(),assets.apertures.presets[c.aperture]);
  $('radiusValue').textContent=tr(`r = ${info.radiusPx.toFixed(2)} px`,`半径 ${info.radiusPx.toFixed(2)} px`);
- $('optics').textContent=tr(`Derived disk diameter: ${(info.radiusPx*2).toFixed(2)} pixels at ${c.voltageKV} kV.`,`推算衍射盘直径：${(info.radiusPx*2).toFixed(2)} 像素，${c.voltageKV} kV。`);
  const warning=$('resolutionWarning');warning.hidden=!info.underResolved;
  warning.textContent=info.underResolved?tr(
-  `Under-resolved bullseye: narrowest ring ${info.minRingPx.toFixed(2)} px; supports ${info.supportPx.toFixed(2)} px. Both should be at least 2 px. This preview and exports retain the undersampling.`,
-  `牛眼采样不足：最窄环宽 ${info.minRingPx.toFixed(2)} px，支撑宽 ${info.supportPx.toFixed(2)} px，建议均不小于 2 px。预览和导出均保留此采样限制。`):'';
- const feature=info.minRingPx===null?tr('Circular aperture · no rings.', '圆孔光阑，无环形结构。'):tr(
-  `Ring width ${info.minRingPx.toFixed(2)} px · supports ${info.supportPx.toFixed(2)} px. ${info.underResolved?'Under-resolved.':'Features ≥2 px.'}`,
-  `环宽 ${info.minRingPx.toFixed(2)} px · 支撑宽 ${info.supportPx.toFixed(2)} px。${info.underResolved?'采样不足。':'特征均 ≥2 px。'}`);
- $('sampling').classList.toggle('warning',info.underResolved||!info.isolated);
- $('sampling').textContent=feature+' '+tr(`Closest disks ${info.minSeparationPx.toFixed(1)} px.`,`最近盘距 ${info.minSeparationPx.toFixed(1)} px。`);
+  `Under-resolved bullseye: narrowest ring ${info.minRingPx.toFixed(2)} px; supports ${info.supportPx.toFixed(2)} px. Both should be at least 2 px. `,
+  `牛眼采样不足：最窄环宽 ${info.minRingPx.toFixed(2)} px，支撑宽 ${info.supportPx.toFixed(2)} px，建议均不小于 2 px。`):'';
  return info;
  }catch{
-  $('radiusValue').textContent='—';$('optics').textContent='';$('sampling').textContent='';
+  $('radiusValue').textContent='—';
   $('resolutionWarning').hidden=true;$('resolutionWarning').textContent='';return null;
  }
 }
@@ -121,11 +116,11 @@ async function render(){
  }
 }
 function drawMap(){const g=$('map').getContext('2d'),off=document.createElement('canvas');off.width=S;off.height=S;const ctx=off.getContext('2d'),im=ctx.createImageData(S,S);
- for(let yy=0;yy<S;yy++)for(let xx=0;xx<S;xx++){const e=assets.field[yy*S+xx],a=Math.abs(e)/.01,target=e<0?[38,95,159]:[198,76,75],i=((127-yy)*S+xx)*4;for(let k=0;k<3;k++)im.data[i+k]=[244,246,247][k]*(1-a)+target[k]*a;im.data[i+3]=255;}ctx.putImageData(im,0,0);g.imageSmoothingEnabled=false;g.drawImage(off,0,0,512,512);
- const px=(x+.5)*4,py=(127-y+.5)*4;g.strokeStyle='#18343c88';g.lineWidth=1;g.beginPath();g.moveTo(0,py);g.lineTo(512,py);g.moveTo(px,0);g.lineTo(px,512);g.stroke();g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();g.arc(px,py,8,0,2*Math.PI);g.stroke();g.strokeStyle='#18343c';g.lineWidth=1.5;g.stroke();}
-function drawProfile(){const canvas=$('profile'),g=canvas.getContext('2d'),W=canvas.width,H=canvas.height;g.clearRect(0,0,W,H);const xx=i=>42+i/127*(W-65),yy=e=>H/2-e/.01*(H/2-25);g.font='14px sans-serif';for(const v of [-.01,0,.01]){g.strokeStyle='#e3ecef';g.beginPath();g.moveTo(42,yy(v));g.lineTo(W-15,yy(v));g.stroke();g.fillStyle='#7d9098';g.fillText((v*100).toFixed(0),13,yy(v)+5);}g.strokeStyle='#18868a';g.lineWidth=2.4;g.beginPath();for(let i=0;i<128;i++)i?g.lineTo(xx(i),yy(assets.field[y*S+i])):g.moveTo(xx(i),yy(assets.field[y*S+i]));g.stroke();g.fillStyle='#0b777e';g.beginPath();g.arc(xx(x),yy(assets.field[y*S+x]),5,0,2*Math.PI);g.fill();}
-function drawMask(){const g=$('mask').getContext('2d'),im=g.createImageData(256,256),preset=assets.apertures.presets[c.aperture];for(let y=0;y<256;y++)for(let x=0;x<256;x++){const t=transmission((x-127.5)/116,(y-127.5)/116,preset),i=(y*256+x)*4;im.data[i]=t?230:11;im.data[i+1]=t?243:24;im.data[i+2]=t?244:29;im.data[i+3]=255;}g.putImageData(im,0,0);$('maskName').textContent=apertureName(c.aperture);}
-function compare(){const key=$('reflection').value,p=zone().reflections.find(p=>p.hkl.join(',')===key);if(!p)return;const z={reflections:[p]},blue=diskCenters(c,z,-.01)[0],red=diskCenters(c,z,.01)[0];$('comparison').innerHTML=`<div class="comparison-grid"><div><span>−1.00% · ${tr('blue','蓝色')}</span><b>x ${blue.x.toFixed(3)} px</b></div><div><span>+1.00% · ${tr('red','红色')}</span><b>x ${red.x.toFixed(3)} px</b></div></div><div class="shift">Δx = ${(red.x-blue.x).toFixed(3)} px · Δy = 0</div>`;}
+ for(let yy=0;yy<S;yy++)for(let xx=0;xx<S;xx++){const e=assets.field[yy*S+xx],a=Math.abs(e)/.01,target=e<0?[102,80,184]:[178,63,149],i=((127-yy)*S+xx)*4;for(let k=0;k<3;k++)im.data[i+k]=[247,244,251][k]*(1-a)+target[k]*a;im.data[i+3]=255;}ctx.putImageData(im,0,0);g.imageSmoothingEnabled=false;g.drawImage(off,0,0,512,512);
+ const px=(x+.5)*4,py=(127-y+.5)*4;g.strokeStyle='#38244f88';g.lineWidth=1;g.beginPath();g.moveTo(0,py);g.lineTo(512,py);g.moveTo(px,0);g.lineTo(px,512);g.stroke();g.strokeStyle='#fff';g.lineWidth=4;g.beginPath();g.arc(px,py,8,0,2*Math.PI);g.stroke();g.strokeStyle='#38244f';g.lineWidth=1.5;g.stroke();}
+function drawProfile(){const canvas=$('profile'),g=canvas.getContext('2d'),W=canvas.width,H=canvas.height;g.clearRect(0,0,W,H);const xx=i=>42+i/127*(W-65),yy=e=>H/2-e/.01*(H/2-25);g.font='14px sans-serif';for(const v of [-.01,0,.01]){g.strokeStyle='#e8e1ef';g.beginPath();g.moveTo(42,yy(v));g.lineTo(W-15,yy(v));g.stroke();g.fillStyle='#81718e';g.fillText((v*100).toFixed(0),13,yy(v)+5);}g.strokeStyle='#8055cb';g.lineWidth=2.4;g.beginPath();for(let i=0;i<128;i++)i?g.lineTo(xx(i),yy(assets.field[y*S+i])):g.moveTo(xx(i),yy(assets.field[y*S+i]));g.stroke();g.fillStyle='#7543c0';g.beginPath();g.arc(xx(x),yy(assets.field[y*S+x]),5,0,2*Math.PI);g.fill();}
+function drawMask(){const g=$('mask').getContext('2d'),im=g.createImageData(256,256),preset=assets.apertures.presets[c.aperture];for(let y=0;y<256;y++)for(let x=0;x<256;x++){const t=transmission((x-127.5)/116,(y-127.5)/116,preset),i=(y*256+x)*4;im.data[i]=t?243:19;im.data[i+1]=t?235:14;im.data[i+2]=t?252:31;im.data[i+3]=255;}g.putImageData(im,0,0);$('maskName').textContent=apertureName(c.aperture);}
+function compare(){const key=$('reflection').value,p=zone().reflections.find(p=>p.hkl.join(',')===key);if(!p)return;const z={reflections:[p]},blue=diskCenters(c,z,-.01)[0],red=diskCenters(c,z,.01)[0];$('comparison').innerHTML=`<div class="comparison-grid"><div><span>−1.00% · ${tr('compression','压缩')}</span><b>x ${blue.x.toFixed(3)} px</b></div><div><span>+1.00% · ${tr('tension','拉伸')}</span><b>x ${red.x.toFixed(3)} px</b></div></div><div class="shift">Δx = ${(red.x-blue.x).toFixed(3)} px · Δy = 0</div>`;}
 async function matrix(){
  const id=++renderId;$('cases').replaceChildren();
  try{validate(c,assets);$('status').textContent='';}catch(e){$('status').textContent=e.message;return;}
@@ -145,7 +140,7 @@ async function matrix(){
  }
 }
 function method(){const cards=[
- [tr('Your own CIF','上传自己的 CIF'),tr('Upload one crystallographic CIF 1.x structure with all six cell parameters and fractional atom coordinates. Symmetry is expanded from the file operations or an unambiguous bundled Gemmi space-group setting. Ambiguous origins/settings are rejected. Mixed elements and partial occupancy are supported; atomic displacement parameters, magnetic and modulated structures are not modeled. The same heuristic kinematic intensity model applies. Uploaded data remain in this browser session; exports include the derived structure, but nothing is published automatically.','上传包含六个晶胞参数和原子分数坐标的单结构 CIF 1.x 文件。根据文件对称操作或内置 Gemmi 明确空间群设置展开原子；不明确的原点或设置会被拒绝。支持多元素和部分占位；不模拟原子位移参数、磁结构或调制结构。仍使用同一经验运动学强度模型。上传数据仅保留在本次浏览器会话；导出包含派生结构，不会自动发布。')],
+ [tr('Your own CIF','上传自己的 CIF'),tr('Upload one crystallographic CIF 1.x structure (up to 2 MiB) with all six cell parameters and fractional atom coordinates. Symmetry is expanded from the file operations or an unambiguous bundled Gemmi space-group setting. Ambiguous origins/settings are rejected. Mixed elements and partial occupancy are supported; atomic displacement parameters, magnetic and modulated structures are not modeled. The same heuristic kinematic intensity model applies. Uploaded data remain in this browser session; exports include the derived structure, but nothing is published automatically.','上传一个最大 2 MiB、包含六个晶胞参数和原子分数坐标的单结构 CIF 1.x 文件。根据文件对称操作或内置 Gemmi 明确空间群设置展开原子；不明确的原点或设置会被拒绝。支持多元素和部分占位；不模拟原子位移参数、磁结构或调制结构。仍使用同一经验运动学强度模型。上传数据仅保留在本次浏览器会话；导出包含派生结构，不会自动发布。')],
  [tr('The exact supplied field','精确的原始应变场'),tr('The 128 × 128 float64 petal asset is used directly for the map, profile, frames and answer key. It ranges from −1% to +1%, with mean zero. Row y=0 is the bottom; x increases rightward. Enter x/y, move the sliders, or click the map to generate diffraction at that scan location; coordinates are scan indices, not calibrated nanometres. No zero-strain strip is assumed.','128 × 128 的 float64 花瓣数组直接用于应变图、剖面、衍射帧与答案。范围为 −1% 至 +1%，均值为零。y=0 在底部，x 向右。输入 x/y、移动滑块或点击应变图即可生成该点衍射；坐标是扫描索引，并非经标定的纳米位置。没有指定零应变条带。')],
  [tr('Local strain, fixed axes','局部应变，固定坐标'),tr('F = diag(1+εxx, 1) and g′ = F⁻ᵀg in the sample plane. εyy, tensor εxy and rotation are zero. The parent orientation is fixed at 13°; the petal azimuth never rotates the strain axis. Detector x is sample +x, detector y is sample −y. This is a prescribed local diffraction field, not a globally compatible displacement model.','样品平面采用 F = diag(1+εxx, 1)，g′ = F⁻ᵀg。εyy、张量 εxy 和旋转均为零。母晶取向固定为 13°，花瓣方位不会旋转应变轴。探测器 x 对应样品 +x，探测器 y 对应样品 −y。这是局部规定的衍射场，并非全局相容位移模型。')],
  [tr('Crystallographic references','晶体学参考'),tr('Gemmi expands the supplied CIF symmetry, occupancies and element symbols; ASE independently checks expanded sites and reciprocal metrics. Hexagonal directions [uvtw] convert to [u−t,v−t,w], so [10−10] is [210] and [11−20] is [110] after reduction. Reflections use three-index hkl.','Gemmi 展开原始 CIF 的对称性、占位率与元素；ASE 独立核对展开原子和倒易度量。六方晶向 [uvtw] 转为 [u−t,v−t,w]，因此 [10−10] 对应 [210]，[11−20] 约简为 [110]。反射使用三指数 hkl。')],
