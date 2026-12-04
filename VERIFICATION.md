@@ -1,5 +1,12 @@
 # Verification record — 2026-12-04
 
+## v2.2 C2 aperture calibration
+
+- Nineteen JavaScript tests pass. Calibrated 20 µm → 1 mrad predicts 40 µm → 2 mrad and 50 µm → 2.5 mrad. Disk radius and ring/support sampling scale accordingly; analytical reciprocal centers stay fixed. A calibrated 2 mrad frame is bitwise identical to a manual 2 mrad frame. v2.0 hashes and v2.1 manual-angle compatibility still pass.
+- Both manual and calibrated eight-frame HDF5 regressions pass. Reference diameter, measured semiangle, calibration beam energy and derived sampling remain in evaluator-only outputs; public AI calibration omits these fields.
+- Browser checked English/Chinese controls, decimal measurement entry, no prefilled measurements, custom selected diameters, switching back to manual, locked beam energy and cleared references after an energy change. Missing measurements and a calculated 10 mrad angle block generation/export. A 74 µm selected aperture with a 20 µm / 1 mrad reference gives 3.7 mrad and clears the four-ring sampling warning. All eight case cards render with linked settings. No console errors; no horizontal overflow at the 338 CSS-pixel viewport.
+- Downloaded v2.2 settings record the reference and resolved 2 mrad angle; the browser four-ring frame at (x=64,y=95) matches the Node exporter bitwise. The earlier full-directory browser verification limitation remains applicable.
+
 ## v2.1 convergence and scan controls
 
 - Fifteen JavaScript tests and the eight-frame HDF5 regression pass. Tests cover convergence units, beam-energy and detector-sampling scaling, all eight default aperture/stopper cases, selected-aperture sampling warnings, real-space strain selection and private/public export separation.

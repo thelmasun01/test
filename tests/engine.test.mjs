@@ -3,6 +3,36 @@ import {DEFAULTS,frame,parseNpy,transmission,diskCenters,sampling,publicCalibrat
 const root=new URL('../diffraction-studio/',import.meta.url),buf=fs.readFileSync(new URL('assets/petal_exx.npy',root));
 const assets={crystals:JSON.parse(fs.readFileSync(new URL('assets/crystals.json',root))),apertures:JSON.parse(fs.readFileSync(new URL('assets/apertures.json',root))),field:parseNpy(buf.buffer.slice(buf.byteOffset,buf.byteOffset+buf.byteLength))};
 const zone=assets.crystals.crystals[0].zones[0];
+const calibrated={...DEFAULTS,convergenceMode:'c2',plateDiameter:40,c2Calibration:{referenceDiameterUm:20,referenceConvergenceMrad:1,voltageKV:200}};
+test('C2 measured calibration scales disk radius and sampling while preserving reciprocal centers',()=>{
+ const small={...calibrated,plateDiameter:20},large={...calibrated,plateDiameter:40};
+ validate(small,assets);validate(large,assets);
+ assert.equal(convergenceAngle(small),1);assert.equal(convergenceAngle(large),2);
+ assert.equal(diskRadius(large),2*diskRadius(small));
+ assert.deepEqual(diskCenters(small,zone,.005),diskCenters(large,zone,.005));
+ const a=samplingMetadata({...small,aperture:'4-ring'},assets),b=samplingMetadata({...large,aperture:'4-ring'},assets);
+ assert.equal(b.minRingPx,2*a.minRingPx);assert.equal(b.supportPx,2*a.supportPx);
+ assert.deepEqual(frame(large,assets,64,95).data,frame({...DEFAULTS,convergenceMrad:2},assets,64,95).data);
+ const custom={...large,plateDiameter:50};validate(custom,assets);assert.equal(convergenceAngle(custom),2.5);
+ assert.notDeepEqual(frame(small,assets,64,95).data,frame(large,assets,64,95).data);
+});
+test('C2 calibration rejects missing measurements, changed energy and unsupported output without clamping',()=>{
+ for(const value of [null,0,-1,NaN,Infinity])for(const key of ['referenceDiameterUm','referenceConvergenceMrad'])assert.throws(()=>validate({...calibrated,c2Calibration:{...calibrated.c2Calibration,[key]:value}},assets),/positive reference/);
+ assert.throws(()=>validate({...calibrated,c2Calibration:null},assets),/positive reference/);
+ assert.throws(()=>validate({...calibrated,voltageKV:300},assets),/beam energy differs/);
+ for(const plateDiameter of [0,null,-1,1001])assert.throws(()=>validate({...calibrated,plateDiameter},assets),/diameter/);
+ const excessive={...calibrated,plateDiameter:200};assert.equal(convergenceAngle(excessive),10);assert.throws(()=>validate(excessive,assets),/0.2–5 mrad/);
+ assert.throws(()=>validate({...calibrated,plateDiameter:1},assets),/0.2–5 mrad/);
+ assert.throws(()=>validate({...calibrated,crystal:'Ti',zone:'0001',plateDiameter:100},assets),/overlap/);
+ assert.throws(()=>validate({...calibrated,version:'2.1.0'},assets),/v2.2/);
+});
+test('manual mode ignores calibration and preserves v2.1 manual-angle frames',()=>{
+ const manual={...calibrated,convergenceMode:'manual',convergenceMrad:1.3};
+ const legacy={...DEFAULTS,version:'2.1.0',convergenceMrad:1.3};delete legacy.convergenceMode;delete legacy.c2Calibration;
+ assert.equal(convergenceAngle(manual),1.3);
+ assert.deepEqual(frame(manual,assets,64,95).data,frame(legacy,assets,64,95).data);
+ assert.deepEqual(frame({...manual,plateDiameter:70},assets,64,95).data,frame(manual,assets,64,95).data);
+});
 test('authoritative float64 field, exact hash, orientation and zero mean',()=>{assert.equal(createHash('sha256').update(buf).digest('hex'),'e5f4e5b3bd612cdc54d7e4160a5a4f39e3f709df4a8b5aa598debb74fdd74cca');assert.equal(assets.field.length,16384);assert.equal(assets.field[32*128+64],-.0032028826690965275);assert.equal(assets.field[95*128+64],-.0019015971439107777);assert.equal(Math.min(...assets.field),-.01);assert.equal(Math.max(...assets.field),.01);assert.ok(Math.abs(assets.field.reduce((a,b)=>a+b,0)/16384)<1e-16);});
 test('published reconstructed polarity, rings and four cardinal supports',()=>{for(const [name,p] of Object.entries(assets.apertures.presets)){if(name==='circular'){assert.equal(transmission(0,0,p),1);continue;}assert.equal(transmission(0,0,p),0);for(const [lo,hi] of p.rings){const r=(lo+hi)/2;assert.equal(transmission(r/Math.sqrt(2),r/Math.sqrt(2),p),1);assert.equal(transmission(r,0,p),0);assert.equal(transmission(0,r,p),0);assert.equal(transmission(-r,0,p),0);assert.equal(transmission(0,-r,p),0);}assert.equal(transmission(1.1,0,p),0);}});
 test('all supplied zones have smaller separated default disks; selected bullseyes warn',()=>{
