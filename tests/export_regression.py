@@ -13,9 +13,13 @@ with tempfile.TemporaryDirectory(prefix='diffraction-test-') as tmp:
         assert np.array_equal(h['epsilon_xx'][0,:8],expected[0,:8])
         assert np.all(h['epsilon_xy'][0,:8]==0)
         assert h['valid'][0,:8].all()
+    truth=json.loads((path/'out/private-answer/truth.json').read_text())
+    assert truth['config']['convergenceMrad']==1
+    assert truth['sampling']['underResolved']
+    assert 4.98<truth['sampling']['radiusPx']<4.99
     ai=path/'out/ai-input'
     assert set(p.name for p in ai.iterdir())=={'intensity.h5','calibration.json','candidates.json','task.txt'}
     calibration=json.loads((ai/'calibration.json').read_text())
     assert calibration['case_id']=='case-regression'
-    for key in ['config','seed','aperture','origin','crystal','zone','field']:assert key not in calibration
+    for key in ['config','seed','aperture','origin','crystal','zone','field','sampling','convergenceMrad']:assert key not in calibration
 print('HDF5 regression and package separation passed.')

@@ -1,7 +1,15 @@
 // Shared by the browser worker and the Node-to-HDF5 exporter. No browser globals.
-export const VERSION='2.0.0';
+export const VERSION='2.1.0';
 export const S=128,N=256;
-export const DEFAULTS=Object.freeze({version:VERSION,crystal:'Al',zone:'001',aperture:'circular',stop:false,noise:1,seed:42,pixelSize:0.008,radius:18,voltageKV:200,plateDiameter:40,origin:[127.3,128.2],dose:800000,normalizeDose:true});
+export const DEFAULTS=Object.freeze({version:VERSION,crystal:'Al',zone:'001',aperture:'circular',stop:false,noise:1,seed:42,pixelSize:0.008,convergenceMrad:1,voltageKV:200,plateDiameter:40,origin:[127.3,128.2],dose:800000,normalizeDose:true});
+// Small-angle calibration: alpha [rad] = lambda [Å] * q [Å^-1].
+// Legacy radius-based settings retain their exact v2.0 rendering semantics.
+export function diskRadius(c){
+ return c.version==='2.0.0'?c.radius:c.convergenceMrad/(1000*wavelength(c.voltageKV)*c.pixelSize);
+}
+export function convergenceAngle(c){
+ return c.version==='2.0.0'?c.radius*c.pixelSize*wavelength(c.voltageKV)*1000:c.convergenceMrad;
+}
 export function parseNpy(buffer){
  const bytes=new Uint8Array(buffer);const dv=new DataView(buffer);
  if(bytes[0]!==147||new TextDecoder().decode(bytes.slice(1,6))!=='NUMPY'||bytes[6]!==1)throw Error('Expected NumPy v1');
@@ -10,17 +18,23 @@ export function parseNpy(buffer){
  return new Float64Array(buffer.slice(offset));
 }
 export function validate(c,assets){
- if(c.version!==VERSION)throw Error('Settings version mismatch');
+ if(![VERSION,'2.0.0'].includes(c.version))throw Error('Settings version mismatch');
  const crystal=assets.crystals.crystals.find(x=>x.id===c.crystal),zone=crystal?.zones.find(x=>x.id===c.zone);
  if(!zone||!assets.apertures.presets[c.aperture])throw Error('Unknown crystal, zone or aperture');
  if(!Number.isInteger(c.seed)||c.seed<0||c.seed>4294967295)throw Error('Seed must be an unsigned 32-bit integer');
  if(![0,1,2].includes(c.noise)||typeof c.stop!=='boolean')throw Error('Invalid noise/stopper setting');
  if(!Number.isFinite(c.pixelSize)||c.pixelSize<.004||c.pixelSize>.012)throw Error('Detector sampling must be 0.004–0.012 Å⁻¹/px');
- if(!Number.isFinite(c.radius)||c.radius<16||c.radius>22)throw Error('Radius must be 16–22 px');
  if(![10,20,40,70].includes(c.plateDiameter)||!Number.isFinite(c.voltageKV)||c.voltageKV<60||c.voltageKV>300)throw Error('Invalid optical settings');
+ if(c.version==='2.0.0'){
+  if(!Number.isFinite(c.radius)||c.radius<16||c.radius>22)throw Error('Legacy radius must be 16–22 px');
+ }else{
+  if(!Number.isFinite(c.convergenceMrad)||c.convergenceMrad<.2||c.convergenceMrad>5)throw Error('Convergence semiangle must be 0.2–5 mrad');
+  if(c.radius!==undefined)throw Error('Use convergenceMrad instead of radius in v2.1 settings');
+  if(diskRadius(c)>32)throw Error('Derived radius exceeds 32 px. Reduce convergence or increase Å⁻¹/px.');
+ }
  if(!Array.isArray(c.origin)||c.origin.length!==2||!c.origin.every(v=>Number.isFinite(v)&&v>=100&&v<=156))throw Error('Invalid origin');
  if(c.dose!==800000||c.normalizeDose!==true)throw Error('This version requires normalized 800000 transmitted counts per disk at F000');
- if(!sampling(c,zone).isolated)throw Error('Disks overlap at this sampling. Reduce Å⁻¹/px or the disk radius.');
+ if(!sampling(c,zone,assets.apertures.presets[c.aperture]).isolated)throw Error('Disks overlap at this convergence. Reduce the convergence semiangle.');
  return {crystal,zone};
 }
 export function transmission(x,y,preset){
@@ -29,6 +43,7 @@ export function transmission(x,y,preset){
  return preset.rings.some(([lo,hi])=>r>=lo&&r<=hi)?1:0;
 }
 const templateCache=new Map();
+let templateBytes=0;
 // Integrate a piecewise-constant 32× supersampled binary mask via its summed area table.
 // Bilinear prefix integration retains arbitrary (unsnapped) analytical disk centers.
 function template(radius,preset){
@@ -47,24 +62,41 @@ function template(radius,preset){
   const x=(dx-.5+half)*scale,y=(dy-.5+half)*scale;
   return Math.max(0,(prefix(x+scale,y+scale)-prefix(x,y+scale)-prefix(x+scale,y)+prefix(x,y))/scale**2);
  }};
- if(templateCache.size>5)templateCache.delete(templateCache.keys().next().value);
+ result.bytes=sat.byteLength;
+ while(templateCache.size&&templateBytes+result.bytes>64*1024*1024){
+  const oldest=templateCache.keys().next().value;
+  templateBytes-=templateCache.get(oldest).bytes;templateCache.delete(oldest);
+ }
+ templateBytes+=result.bytes;
  templateCache.set(key,result);return result;
 }
 export function shadow(x,y,c){const [ox,oy]=c.origin;return Math.hypot(x-ox,y-oy)<21||(x>=ox&&Math.abs(y-oy-.3*(x-ox))<2.5);}
 export function stopperMask(c){return Uint8Array.from({length:N*N},(_,i)=>c.stop&&shadow(i%N,Math.floor(i/N),c)?1:0);}
 export function diskCenters(c,zone,eps){return zone.reflections.map(p=>({...p,x:c.origin[0]+p.gx/(c.pixelSize*(1+eps)),y:c.origin[1]-p.gy/c.pixelSize}));}
-export function sampling(c,zone){
+export function sampling(c,zone,preset){
  let separation=Infinity;const p=zone.reflections;
  for(let i=0;i<p.length;i++)for(let j=i+1;j<p.length;j++)separation=Math.min(separation,Math.hypot((p[i].gx-p[j].gx)/1.01,p[i].gy-p[j].gy)/c.pixelSize);
- return {minRingPx:c.radius/8,supportPx:c.radius*.13,minSeparationPx:separation,isolated:separation>2*c.radius+2};
+ const radiusPx=diskRadius(c),bullseye=!!preset?.support_width;
+ const ringFraction=bullseye?Math.min(...preset.rings.map(([a,b])=>b-a)):null;
+ const minRingPx=bullseye?radiusPx*ringFraction:null;
+ const supportPx=bullseye?radiusPx*preset.support_width:null;
+ const minFeaturePx=bullseye?Math.min(minRingPx,supportPx):null;
+ return {radiusPx,convergenceMrad:convergenceAngle(c),minRingPx,supportPx,minFeaturePx,
+  underResolved:bullseye&&minFeaturePx<2,featureThresholdPx:2,
+  minimumResolvedConvergenceMrad:bullseye?2/Math.min(ringFraction,preset.support_width)*c.pixelSize*wavelength(c.voltageKV)*1000:null,
+  minSeparationPx:separation,isolated:separation>2*radiusPx+2};
+}
+export function samplingMetadata(c,assets){
+ const crystal=assets.crystals.crystals.find(x=>x.id===c.crystal);
+ return sampling(c,crystal.zones.find(x=>x.id===c.zone),assets.apertures.presets[c.aperture]);
 }
 export function frame(c,assets,sx,sy,{pixels=true}={}){
  const {zone}=validate(c,assets);
  if(!Number.isInteger(sx)||sx<0||sx>=S||!Number.isInteger(sy)||sy<0||sy>=S)throw Error('Invalid scan position');
- const eps=assets.field[sy*S+sx],t=template(c.radius,assets.apertures.presets[c.aperture]);
+ const radius=diskRadius(c),eps=assets.field[sy*S+sx],t=template(radius,assets.apertures.presets[c.aperture]);
  const a=pixels?new Float64Array(N*N).fill(1.8):null,coords=[];
  for(const p of diskCenters(c,zone,eps)){
-  const R=c.radius;if(p.x+R<-.5||p.x-R>N-.5||p.y+R<-.5||p.y-R>N-.5)continue;
+  const R=radius;if(p.x+R<-.5||p.x-R>N-.5||p.y+R<-.5||p.y-R>N-.5)continue;
   let visible=0;
   for(let y=Math.max(0,Math.ceil(p.y-R-.5));y<=Math.min(N-1,Math.floor(p.y+R+.5));y++)for(let x=Math.max(0,Math.ceil(p.x-R-.5));x<=Math.min(N-1,Math.floor(p.x+R+.5));x++){
    const area=t.pixel(x-p.x,y-p.y);if(!area)continue;

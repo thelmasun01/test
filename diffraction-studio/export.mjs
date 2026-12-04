@@ -1,6 +1,6 @@
-import {S,N,VERSION,TASK,publicCalibration,candidateStructures,stopperMask} from './engine.mjs';
+import {S,N,VERSION,TASK,publicCalibration,candidateStructures,stopperMask,diskRadius,convergenceAngle,samplingMetadata} from './engine.mjs';
 import {npy,zip,save} from './pack.mjs';
-export function settings(c,caseId){return {case_id:caseId,config:{...c},classification:'evaluator-only design; never give this file to a blind-evaluation model'};}
+export function settings(c,caseId){return {case_id:caseId,config:{...c},derived_optics:{convergence_mrad:convergenceAngle(c),disk_radius_px:diskRadius(c)},classification:'evaluator-only design; never give this file to a blind-evaluation model'};}
 export function saveSettings(c,id){save(new Blob([JSON.stringify(settings(c,id),null,2)],{type:'application/json'}),'settings.json');}
 export async function localKit(c,id,mode='both'){
  const names=['engine.mjs','assets/crystals.json','assets/apertures.json','assets/petal_exx.npy','local/export.py','local/frames.mjs','local/metadata.mjs','local/requirements.txt','local/README.md'];
@@ -43,7 +43,7 @@ export async function streamExport(mode,c,id,assets,request,progress,signal){
    for(const key of ['epsilon_xx','epsilon_yy','epsilon_xy','rotation_rad'])await write(dir,key+'.npy',npy(key==='epsilon_xx'?assets.field:new Float64Array(S*S),[S,S],'<f8'));
    await write(dir,'valid.npy',npy(validity,[S,S],'|u1'));
    await write(dir,'stopper_mask.npy',npy(stopperMask(c),[N,N],'|u1'));
-   await write(dir,'truth.json',JSON.stringify({...settings(c,id),origin_px:c.origin,visibility:publicCalibration(c,id).visibility,provenance:{version:VERSION,crystals:assets.crystals,apertures:assets.apertures,field_sha256:'e5f4e5b3bd612cdc54d7e4160a5a4f39e3f709df4a8b5aa598debb74fdd74cca'}},null,2));
+   await write(dir,'truth.json',JSON.stringify({...settings(c,id),sampling:samplingMetadata(c,assets),origin_px:c.origin,visibility:publicCalibration(c,id).visibility,provenance:{version:VERSION,crystals:assets.crystals,apertures:assets.apertures,field_sha256:'e5f4e5b3bd612cdc54d7e4160a5a4f39e3f709df4a8b5aa598debb74fdd74cca'}},null,2));
   }
   await write(dir,'COMPLETE.json',JSON.stringify({case_id:id,complete:true,frames:S*S,payload:temporary}));
   await dir.removeEntry('INCOMPLETE.json');

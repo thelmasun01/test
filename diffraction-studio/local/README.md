@@ -18,3 +18,5 @@ Ctrl-C cancels; incomplete files retain `.partial` in their names and no COMPLET
 The seed is a uint32; independent frame RNG initialization makes tile order irrelevant. Noise is an explicitly approximate variance-scaled four-uniform distribution, not exact Poisson counting. All output values are linear counts; display logs never enter exports.
 
 The public flower is a development/demo case with known truth. Truly withheld evaluations require independently chosen private fields/parameters, a separately validated generator version and isolated AI runs. The current version intentionally fixes the supplied flower; editing it is outside this demo configuration.
+
+Version 2.1 settings store `convergenceMrad`; disk radius derives from beam energy and detector sampling. Version 2.0 radius-based settings still reproduce the old frames exactly. Under-resolved bullseye rings/supports (<2 px) emit an exporter warning and are recorded in private `truth.json` under `sampling`; neither optical truth nor sampling diagnostics leak into the AI calibration. Lowering convergence concentrates the fixed transmitted dose and may clip uint16 counts. The preview reports clipping.
