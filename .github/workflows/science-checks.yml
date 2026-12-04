@@ -1,0 +1,22 @@
+name: Diffraction Studio checks
+on:
+  push:
+    paths: ['diffraction-studio/**', 'tests/**', '.github/workflows/science-checks.yml']
+  pull_request:
+    paths: ['diffraction-studio/**', 'tests/**']
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: node --test tests/*.test.mjs
+      - run: pip install -r diffraction-studio/local/requirements.txt
+      - run: python tests/export_regression.py
