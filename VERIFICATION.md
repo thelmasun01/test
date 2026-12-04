@@ -1,5 +1,12 @@
 # Verification record — 2026-12-04
 
+## Restored palette and external strain axes
+
+- Restored the original teal interface, warm diffraction intensity colors, blue/red strain map and matching colorbar. Kept the compact controls, disclosures and compression/tension labels.
+- Moved the sample x/y marker into a footer below the strain map and colorbar. Browser geometry confirmed it starts 51.5 CSS pixels below the map, so it does not cover data. Sample x points right and y up; reciprocal-axis labels remain unchanged.
+- Browser inspected at the default 1,265 CSS-pixel viewport: restored canvas colors, English/Chinese labels and map keyboard navigation. No horizontal overflow or console errors. HTML IDs/control references and JavaScript syntax checked; all 25 existing JavaScript tests pass. No scientific engine or export changes.
+
+
 ## Purple interface and coordinate markers
 
 - Removed the workbench intro/banner, repeated mask/source/sampling notes and redundant scan/optics prose. Crystal metadata is folded under Crystal details; the previously requested aperture definition remains in the keyboard-accessible information disclosure. Necessary validation, calibration, undersampling and export notices remain available.

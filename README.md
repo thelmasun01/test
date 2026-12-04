@@ -6,7 +6,7 @@ Run locally with `python3 scripts/serve.py`, then open **http://127.0.0.1:8766/t
 
 ## Interface
 
-The workbench uses a purple palette with compact controls. Crystal metadata and the C2 aperture definition are available on demand; sampling warnings and export instructions stay visible when relevant. Corner arrows show sample/scan +x right and +y up, and aligned reciprocal +qₓ right and +qᵧ up. The strain map uses violet for compression and magenta for tension, with a neutral zero; display colors and overlays do not change exported numeric data.
+The workbench uses its original teal palette with compact controls. Crystal metadata and the C2 aperture definition are available on demand; sampling warnings and export instructions stay visible when relevant. Direction arrows below the strain map show sample/scan +x right and +y up without covering data; the diffraction panel shows aligned reciprocal +qₓ right and +qᵧ up. The strain map uses blue for compression and red for tension, with a neutral zero; display colors and overlays do not change exported numeric data.
 
 ## Convergence and real-space position
 
