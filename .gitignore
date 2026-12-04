@@ -7,3 +7,5 @@ exports/
 *.h5
 *.partial
 *.zip
+case-*-ai-input/
+case-*-private-answer/
