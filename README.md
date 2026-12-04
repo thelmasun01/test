@@ -12,7 +12,17 @@ Use **Real-space scan position** x/y inputs or sliders (0–127), click the stra
 
 Select **Calibrated C2 aperture** under **Convergence control** to enter a reference aperture diameter (µm) and its measured convergence semiangle (mrad). No measured value is prefilled. The selected diameter supports custom sizes and drives `α = αref × D / Dref`; the angle readout, disk radius and bullseye sampling warnings update together. For example, a measured 20 µm → 1 mrad reference predicts 40 µm → 2 mrad. This is a single-point estimate for unchanged optics, full aperture illumination and no other limiting aperture. Beam energy is locked while linked; switch to Manual mode to change it and re-enter the measurement. Returning to Manual keeps the last valid angle and makes diameter metadata only again.
 
-New settings use version 2.2 with `convergenceMode` and private `c2Calibration` reference data (diameter, measured semiangle and beam energy). The shared engine computes the linked angle for both preview and exports, and the settings JSON records the resolved angle. Missing/invalid references, results outside 0.2–5 mrad, excessive radius and overlapping disks are rejected without silently clamping. Calibration data stay out of the blind AI input. Version-2.0 radius and version-2.1 manual-angle settings remain supported. Existing evaluator settings are not silently rewritten.
+New settings use version 2.3 with `convergenceMode` and private `c2Calibration` reference data (diameter, measured semiangle and beam energy). The shared engine computes the linked angle for both preview and exports, and the settings JSON records the resolved angle. Missing/invalid references, results outside 0.2–5 mrad, excessive radius and overlapping disks are rejected without silently clamping. Calibration data stay out of the blind AI input. Version-2.0 radius, version-2.1 manual-angle and version-2.2 calibrated settings remain supported. Existing evaluator settings are not silently rewritten.
+
+## Upload your own CIF
+
+Choose **Upload CIF** under Specimen. One user structure is available alongside Al, Fe and Ti; uploading another replaces it. Files are processed locally in a worker and never posted to a server. **Remove** forgets the structure; reload also clears it. Save settings before leaving if you need to reproduce/export the case later.
+
+The reader accepts CIF 1.x (up to 2 MiB) with one structural block, all six cell parameters and fractional atom coordinates. It handles comments, quoted/semicolon text, loops, uncertainty notation, multiple elements and partial occupancy. Symmetry comes from explicit operations, including centering, or one unambiguous setting in the bundled Gemmi 0.7.5 table. Ambiguous space-group origins/settings require explicit operations or a Hall/extended H–M symbol; there is no silent P1 fallback. Symmetry is checked for metric compatibility, identity and closure; equivalent sites are deduplicated. Missing occupancy defaults to 1 with a visible note. CIF 2, Cartesian-only/macromolecular models, magnetic and modulated structures are unsupported. Atomic displacement parameters are not modeled.
+
+For uploaded crystals, enter three-index **[u v w]** and click **Apply zone axis**. Hexagonal four-index directions [u v t w] must be converted to [u−t, v−t, w]. The sample x strain axis and 13° parent orientation convention remain unchanged. The same heuristic kinematic scattering model applies, using the uploaded unit cell and expanded sites. Overlapping disks still require a smaller convergence angle; importing does not silently change optical settings. Interactive limits: 512 input sites, 1,024 expanded sites, 192 symmetry operations, 2,500 allowed reflections, and bounded enumeration/contribution counts. Large supercells may be rejected.
+
+Evaluator settings contain `customCrystal`, including the derived sites, current zone/reflections, original filename and SHA-256, but no raw CIF text. Browser and local exports use these same derived values. AI inputs include the uploaded **candidate parent structure** alongside the built-ins, without its filename, chosen zone, reflection list, orientation basis or file hash. Nothing is added to the public website by uploading a CIF.
 
 ## Full-size export
 
@@ -33,6 +43,7 @@ The public flower and generator are a known development/demo case. Fresh withhel
 
 ```sh
 node --test tests/*.test.mjs
+.venv/bin/python tests/cif_reference.py
 .venv/bin/python tests/export_regression.py
 ```
 
@@ -44,7 +55,7 @@ To regenerate reference assets from your own local CIF folder (read-only input):
 .venv/bin/python diffraction-studio/local/preprocess.py --cif-dir /path/to/cif-folder --out diffraction-studio/assets/crystals.json --source-confirmed
 ```
 
-Use `--source-confirmed` only after establishing source/redistribution rights. Gemmi expands CIFs; ASE independently validates sites and reciprocal metrics. This curated demo supports the supplied Al, Fe and Ti cells and declared zone choices; it does not silently replace unknown structures.
+Use `--source-confirmed` only after establishing source/redistribution rights. Gemmi expands CIFs; ASE independently validates sites and reciprocal metrics. This command regenerates the curated Al, Fe and Ti references. The browser upload path supports additional user structures independently.
 
 ## Publication
 

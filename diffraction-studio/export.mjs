@@ -1,6 +1,6 @@
 import {S,N,VERSION,TASK,publicCalibration,candidateStructures,stopperMask,diskRadius,convergenceAngle,samplingMetadata} from './engine.mjs';
 import {npy,zip,save} from './pack.mjs';
-export function settings(c,caseId){return {case_id:caseId,config:{...c,...(c.version==='2.2.0'?{convergenceMrad:convergenceAngle(c)}:{})},derived_optics:{convergence_mrad:convergenceAngle(c),disk_radius_px:diskRadius(c)},classification:'evaluator-only design; never give this file to a blind-evaluation model'};}
+export function settings(c,caseId){return {case_id:caseId,config:{...c,...(['2.2.0','2.3.0'].includes(c.version)?{convergenceMrad:convergenceAngle(c)}:{})},derived_optics:{convergence_mrad:convergenceAngle(c),disk_radius_px:diskRadius(c)},classification:'evaluator-only design; never give this file to a blind-evaluation model'};}
 export function saveSettings(c,id){save(new Blob([JSON.stringify(settings(c,id),null,2)],{type:'application/json'}),'settings.json');}
 export async function localKit(c,id,mode='both'){
  const names=['engine.mjs','assets/crystals.json','assets/apertures.json','assets/petal_exx.npy','local/export.py','local/frames.mjs','local/metadata.mjs','local/requirements.txt','local/README.md'];
@@ -37,7 +37,7 @@ export async function streamExport(mode,c,id,assets,request,progress,signal){
   // The completion manifest is the commit marker for this streamed package.
   if(mode==='input'){
    await write(dir,'calibration.json',JSON.stringify({...publicCalibration(c,id),intensity_file:temporary},null,2));
-   await write(dir,'candidates.json',JSON.stringify(candidateStructures(assets),null,2));
+   await write(dir,'candidates.json',JSON.stringify(candidateStructures(assets,c),null,2));
    await write(dir,'task.txt',TASK.replace('intensity.npy',temporary));
   }else{
    for(const key of ['epsilon_xx','epsilon_yy','epsilon_xy','rotation_rad'])await write(dir,key+'.npy',npy(key==='epsilon_xx'?assets.field:new Float64Array(S*S),[S,S],'<f8'));

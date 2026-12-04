@@ -1,5 +1,12 @@
 # Verification record — 2026-12-04
 
+## v2.3 local CIF upload
+
+- Twenty-five JavaScript tests pass, including CIF syntax/ESDs, fcc systematic absences, mixed species, partial occupancy, symmetry closure/metric checks, periodic site deduplication, invalid/ambiguous input, custom-zone law and evaluator/AI separation. Imported Al reflections agree with the curated reference to 1e-10; older v2.0 frame hashes and v2.1/v2.2 compatibility remain intact.
+- Independent Gemmi 0.7.5 comparisons pass for seven synthetic structures: fcc Al, NaCl, bcc Fe, hcp Ti, diamond Si, monoclinic P21/c and mixed-occupancy triclinic P1. Full expanded site sets, direct-cell matrices and nonzero d-spacings agree.
+- Three eight-frame HDF5 fixtures pass (manual, C2 calibration and uploaded NaCl [110]), including reopened datasets, scattered-frame parity and package separation. Custom structure data reach candidates.json without the source filename, orientation basis, selected zone or reflection list.
+- Browser UI verified: local NaCl CIF loads 8 expanded sites, [001] displays 32 observable disks, changing to [110] displays 44. Invalid [000] keeps the prior zone; overlapping disks clear the preview and recover after reducing convergence. Switching built-in/uploaded crystals, all eight matrix cards, English/Chinese labels, invalid file extension and Remove all work. No console errors were observed. Desktop layout inspected visually. Native full-folder 2 GiB export was not repeated; streaming tests and three HDF5 regression cases cover this change.
+
 ## v2.2 C2 aperture calibration
 
 - Nineteen JavaScript tests pass. Calibrated 20 µm → 1 mrad predicts 40 µm → 2 mrad and 50 µm → 2.5 mrad. Disk radius and ring/support sampling scale accordingly; analytical reciprocal centers stay fixed. A calibrated 2 mrad frame is bitwise identical to a manual 2 mrad frame. v2.0 hashes and v2.1 manual-angle compatibility still pass.

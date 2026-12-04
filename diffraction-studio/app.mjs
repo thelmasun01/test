@@ -1,4 +1,5 @@
-import {DEFAULTS,S,N,VERSION,transmission,diskCenters,sampling,diskRadius,convergenceAngle,validate} from './engine.mjs';
+import {DEFAULTS,S,N,VERSION,transmission,diskCenters,sampling,diskRadius,convergenceAngle,validate,crystalFor} from './engine.mjs';
+import {MAX_CIF_BYTES} from './cif.mjs';
 import {npy,save} from './pack.mjs';
 import {saveSettings,localKit,streamExport} from './export.mjs';
 const $=id=>document.getElementById(id),worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'});
@@ -10,8 +11,9 @@ let assets,c={...DEFAULTS},x=64,y=32,cn=false,page='work',lastFrame,renderId=0,c
 try{cn=localStorage.getItem('ds-lang')==='zh';}catch{}
 const tr=(en,zh)=>cn?zh:en,percent=v=>(v>=0?'+':'')+(v*100).toFixed(4)+'%';
 let minIndex=0,maxIndex=0,previewInFlight=false,previewAgain=false;
+let uploadedCrystal,cifBusy=false;
 const apertureName=id=>id==='circular'?tr('Circular','圆孔'):tr(`${id} bullseye`,`${id.replace('-ring','')} 环牛眼`);
-function zone(){return assets.crystals.crystals.find(m=>m.id===c.crystal).zones.find(z=>z.id===c.zone);}
+function zone(){return crystalFor(c,assets).zones.find(z=>z.id===c.zone);}
 function show(p){page=p;for(const id of ['work','matrix','method'])$(id).hidden=id!==p;document.querySelectorAll('[data-page]').forEach(b=>{b.classList.toggle('active',b.dataset.page===p);b.setAttribute('aria-current',b.dataset.page===p?'page':'false');});labelize();sync();}
 function labelize(){
  document.documentElement.lang=cn?'zh-CN':'en';document.querySelectorAll('[data-en]').forEach(e=>e.textContent=tr(e.dataset.en,e.dataset.cn));$('lang').textContent=cn?'English':'中文';
@@ -28,9 +30,15 @@ function labelize(){
 }
 function sync(){
  if(!assets)return;
- $('mat').replaceChildren(...assets.crystals.crystals.map(m=>new Option(`${tr(m.name,m.zh)} · ${m.id}`,m.id)));$('mat').value=c.crystal;
+ $('mat').replaceChildren(...assets.crystals.crystals.map(m=>new Option(m.imported?tr(`Uploaded · ${m.name}`,`已上传 · ${m.name}`):`${tr(m.name,m.zh)} · ${m.id}`,m.id)));$('mat').value=c.crystal;
  const m=assets.crystals.crystals.find(m=>m.id===c.crystal);$('zone').replaceChildren(...m.zones.map(z=>new Option(z.label,z.id)));$('zone').value=c.zone;
  $('cellInfo').textContent=`${m.spacegroup} · a=${m.cell_A[0].toFixed(5)} Å${m.id==='Ti'?` · c=${m.cell_A[2].toFixed(5)} Å`:''}`;
+ $('customZoneControls').hidden=!m.imported;$('zone').disabled=!!m.imported;$('removeCif').hidden=!uploadedCrystal;$('cifDetails').hidden=!m.imported;
+ if(m.imported){
+  ['zoneU','zoneV','zoneW'].forEach((id,i)=>$(id).value=zone().uvw[i]);
+  $('cellInfo').textContent=`${m.spacegroup} · a, b, c = ${m.cell_A.slice(0,3).map(v=>Number(v.toFixed(5))).join(', ')} Å · α, β, γ = ${m.cell_A.slice(3).map(v=>Number(v.toFixed(3))).join(', ')}°`;
+  $('cifDetails').textContent=tr(`${m.sites.length} expanded atom sites. ${m.symmetry_source}. ${m.warnings.join(' ')}`,`对称展开后 ${m.sites.length} 个原子位点。${m.symmetry_source}。${m.warnings.join(' ')}`);
+ }
  for(const [id,key] of [['aperture','aperture'],['noise','noise'],['seed','seed'],['pixelSize','pixelSize'],['voltage','voltageKV'],['diameter','plateDiameter']]){
   // Preserve in-progress decimals while typing numeric controls.
   if(document.activeElement!==$(id))$(id).value=c[key]??'';
@@ -98,14 +106,14 @@ async function render(){
   $('status').textContent=result.saturated?tr(
    `${result.saturated} detector pixels clipped to uint16. Increase convergence or use finer detector sampling to spread the fixed dose.`,
    `${result.saturated} 个探测器像素达到 uint16 上限。请增大会聚角或减小倒易像素间距，以分散固定剂量。`):'';
-  $('screenCase').textContent=`${c.crystal} ${zone().label} / ${apertureName(c.aperture)}`;
+  $('screenCase').textContent=`${c.customCrystal?.name??c.crystal} ${zone().label} / ${apertureName(c.aperture)}`;
   $('coordinate').textContent=`x ${x} · y ${y}`;
   $('scale').textContent=`${c.pixelSize.toFixed(3)} Å⁻¹/px`;
   $('peakCount').textContent=`${result.coords.length} `+tr('observable disks','个可观测衍射盘');
   $('probevalue').textContent=percent(result.eps);$('profileRow').textContent=`y = ${y}`;
   drawMap();drawProfile();drawMask();compare();updateSampling();
  }catch(e){
-  if(id===renderId){$('status').textContent=e.message;$('pattern').getContext('2d').clearRect(0,0,768,768);$('peakCount').textContent='—';}
+  if(id===renderId){$('status').textContent=e.message;$('pattern').getContext('2d').clearRect(0,0,768,768);$('peakCount').textContent='—';$('comparison').textContent='';$('screenCase').textContent=tr('No valid preview','暂无有效预览');}
  }finally{
   previewInFlight=false;
   if(previewAgain&&page==='work'){previewAgain=false;render();}
@@ -137,6 +145,7 @@ async function matrix(){
  }
 }
 function method(){const cards=[
+ [tr('Your own CIF','上传自己的 CIF'),tr('Upload one crystallographic CIF 1.x structure with all six cell parameters and fractional atom coordinates. Symmetry is expanded from the file operations or an unambiguous bundled Gemmi space-group setting. Ambiguous origins/settings are rejected. Mixed elements and partial occupancy are supported; atomic displacement parameters, magnetic and modulated structures are not modeled. The same heuristic kinematic intensity model applies. Uploaded data remain in this browser session; exports include the derived structure, but nothing is published automatically.','上传包含六个晶胞参数和原子分数坐标的单结构 CIF 1.x 文件。根据文件对称操作或内置 Gemmi 明确空间群设置展开原子；不明确的原点或设置会被拒绝。支持多元素和部分占位；不模拟原子位移参数、磁结构或调制结构。仍使用同一经验运动学强度模型。上传数据仅保留在本次浏览器会话；导出包含派生结构，不会自动发布。')],
  [tr('The exact supplied field','精确的原始应变场'),tr('The 128 × 128 float64 petal asset is used directly for the map, profile, frames and answer key. It ranges from −1% to +1%, with mean zero. Row y=0 is the bottom; x increases rightward. Enter x/y, move the sliders, or click the map to generate diffraction at that scan location; coordinates are scan indices, not calibrated nanometres. No zero-strain strip is assumed.','128 × 128 的 float64 花瓣数组直接用于应变图、剖面、衍射帧与答案。范围为 −1% 至 +1%，均值为零。y=0 在底部，x 向右。输入 x/y、移动滑块或点击应变图即可生成该点衍射；坐标是扫描索引，并非经标定的纳米位置。没有指定零应变条带。')],
  [tr('Local strain, fixed axes','局部应变，固定坐标'),tr('F = diag(1+εxx, 1) and g′ = F⁻ᵀg in the sample plane. εyy, tensor εxy and rotation are zero. The parent orientation is fixed at 13°; the petal azimuth never rotates the strain axis. Detector x is sample +x, detector y is sample −y. This is a prescribed local diffraction field, not a globally compatible displacement model.','样品平面采用 F = diag(1+εxx, 1)，g′ = F⁻ᵀg。εyy、张量 εxy 和旋转均为零。母晶取向固定为 13°，花瓣方位不会旋转应变轴。探测器 x 对应样品 +x，探测器 y 对应样品 −y。这是局部规定的衍射场，并非全局相容位移模型。')],
  [tr('Crystallographic references','晶体学参考'),tr('Gemmi expands the supplied CIF symmetry, occupancies and element symbols; ASE independently checks expanded sites and reciprocal metrics. Hexagonal directions [uvtw] convert to [u−t,v−t,w], so [10−10] is [210] and [11−20] is [110] after reduction. Reflections use three-index hkl.','Gemmi 展开原始 CIF 的对称性、占位率与元素；ASE 独立核对展开原子和倒易度量。六方晶向 [uvtw] 转为 [u−t,v−t,w]，因此 [10−10] 对应 [210]，[11−20] 约简为 [110]。反射使用三指数 hkl。')],
@@ -144,11 +153,49 @@ function method(){const cards=[
  [tr('Fabricated aperture reconstruction','已制备光阑重建'),tr('2-, 3-, and 4-ring masks are estimated from Zeltmann Fig. 5, 40 µm examples. The centers and four aligned cardinal supports are opaque. Open radial bands are [(2j+1)/(2n),(2j+2)/(2n)], j=0…n−1. Full support width is estimated as 0.13R (uncertainty roughly 0.02R). No verified author CAD was located. Diameter is the outer size of one opening or bullseye pattern in the C2 aperture, not the whole plate. Manual mode records this size as metadata. Calibrated C2 mode uses your measured reference: α = αref × D / Dref. It assumes unchanged beam energy, lens settings and probe mode, full illumination, and no other limiting aperture. The estimate scales disk size; normalized ring geometry and total transmitted dose remain fixed.','2、3、4 环掩膜根据 Zeltmann 图 5 的 40 µm 示例估计。中心及四个对齐的轴向支撑不透射。开放径向带为 [(2j+1)/(2n),(2j+2)/(2n)]，j=0…n−1。支撑全宽估计 0.13R（不确定性约 0.02R）。未找到经验证的作者 CAD。直径指 C2 光阑上单个开孔或牛眼图案的外径，不是整片光阑片。手动模式仅记录尺寸；C2 标定模式根据实测参考值使用 α = α参考 × D / D参考。前提为束流能量、透镜设置和探针模式不变，光阑被充分照亮且无其他截束光阑。该估计缩放衍射盘，归一化环形几何和总透射剂量保持固定。')],
  [tr('Sampling, dose and noise','采样、剂量与噪声'),tr('A uniform incident wave gives a binary intensity template for each isolated disk. A 32× area-integrated mask preserves subpixel centers. The default convergence semiangle is 1 mrad, giving a 4.98 px radius at 200 kV and 0.008 Å⁻¹/px. Radius is α/(1000λΔq). Bullseye rings and supports below 2 pixels trigger a sampling warning; supersampling cannot recover unresolved final-pixel features. The warning uses the selected aperture geometry. Each disk is normalized to 800,000 × relative structure intensity counts before detector cropping and the fixed stopper. Background is 1.8 counts (0.2 behind the stopper). Noise uses four uniform variates with variance multiplier² × mean, an explicit counting-noise approximation. Exports are linear uint16; log scaling is display only.','均匀入射波下，各分离衍射盘采用二值强度模板。32 倍面积积分保留亚像素中心。默认会聚半角为 1 mrad，在 200 kV 和 0.008 Å⁻¹/px 下半径为 4.98 px。半径为 α/(1000λΔq)。根据所选光阑几何，当环或支撑宽度低于 2 像素时提示采样不足；超采样无法恢复最终像素中未分辨的特征。探测器截取及固定挡束器作用前，每个盘归一化为 800,000 × 相对结构强度计数。背景为 1.8，遮挡后为 0.2。噪声为四个均匀变量之和，方差为倍数² × 均值，是计数噪声近似。导出为线性 uint16，仅显示用对数。')],
  [tr('Visibility and blind evaluation','可见性与盲测'),tr('Observable non-direct disks retain at least 80% of their area in the detector and outside the stopper, with expected integrated counts ≥100. Valid scans have two non-collinear visible reciprocal vectors. Only the AI input folder is supplied to a model. Settings and private answers remain isolated. This public flower is a reproducible development/demo case; fresh withheld cases require independent private fields/parameters and isolated model runs.','可观测的非直射盘要求至少 80% 面积在探测器内且未遮挡，期望总计数 ≥100。有效扫描点需有两个不共线可见倒易矢量。模型仅接收 AI 输入目录，设计参数与私有答案隔离。公开花瓣是可复现开发演示；新保留测试需独立私有应变场、参数和隔离模型运行。')],
- [tr('Sources & attribution','来源与致谢'),`<a href="https://doi.org/10.1017/S1431927622000101">Ophus et al., Microscopy and Microanalysis (2022)</a><br><a href="${assets.apertures.source}">Zeltmann et al., Ultramicroscopy (2020), §3.4 / Fig. 5</a><br><a href="https://materialsproject.org">Materials Project</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><br>${assets.crystals.crystals.map(m=>`<a href="${m.url}">${m.record} · ${m.id}</a>`).join(' / ')}<br>${tr('Derived cells and reflections from user-supplied MP CIFs; expanded and transformed here.','从用户提供的 MP CIF 派生晶胞和反射，经对称展开及坐标变换。')}`]
+ [tr('Sources & attribution','来源与致谢'),`<a href="https://doi.org/10.1017/S1431927622000101">Ophus et al., Microscopy and Microanalysis (2022)</a><br><a href="${assets.apertures.source}">Zeltmann et al., Ultramicroscopy (2020), §3.4 / Fig. 5</a><br><a href="https://materialsproject.org">Materials Project</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><br>${assets.crystals.crystals.filter(m=>!m.imported).map(m=>`<a href="${m.url}">${m.record} · ${m.id}</a>`).join(' / ')}<br>${tr('Derived cells and reflections from user-supplied MP CIFs; expanded and transformed here.','从用户提供的 MP CIF 派生晶胞和反射，经对称展开及坐标变换。')}`]
  ];$('methodtext').innerHTML=`<h2 class="method-title">${tr('Designed to be inspected.','让每一步都可检查。')}</h2><div class="methodgrid">${cards.map(([h,p])=>`<article><h3>${h}</h3><p>${p}</p></article>`).join('')}</div>`;}
+function selectCrystal(crystal){
+ cifMessage('');
+ const {customCrystal,...rest}=c;c={...rest,crystal:crystal.id,zone:crystal.zones[0].id,...(crystal.imported?{customCrystal:crystal}:{})};
+ caseId='case-'+crypto.randomUUID().replaceAll('-','').slice(0,12);sync();
+}
+function setCifBusy(value){
+ cifBusy=value;for(const id of ['uploadCif','removeCif','applyZone','mat','reset','export'])$(id).disabled=value;
+ $('customZoneControls').setAttribute('aria-busy',String(value));
+}
+function cifMessage(message,error=false){$('cifStatus').textContent=message;$('cifStatus').classList.toggle('error',error);}
+$('uploadCif').onclick=()=>{if(!cifBusy)$('cifFile').click();};
+$('cifFile').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file||cifBusy)return;
+ setCifBusy(true);cifMessage(tr('Reading crystal structure…','正在读取晶体结构…'));
+ try{
+  if(!/\.cif$/i.test(file.name))throw Error(tr('Choose a .cif file.','请选择 .cif 文件。'));
+  if(file.size>MAX_CIF_BYTES)throw Error(tr('CIF exceeds the 2 MiB limit.','CIF 超过 2 MiB 大小上限。'));
+  const bytes=await file.arrayBuffer(),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
+  const crystal=await request({type:'importCif',text:new TextDecoder('utf-8',{fatal:true}).decode(bytes),filename:file.name,hash});
+  uploadedCrystal=crystal;assets.crystals.crystals=assets.crystals.crystals.filter(m=>!m.imported).concat(crystal);
+  selectCrystal(crystal);cifMessage(tr(`Loaded ${file.name}. You can now change the zone axis.`,`已载入 ${file.name}。现在可以修改晶带轴。`));
+ }catch(error){cifMessage(tr('CIF not loaded: ','CIF 未载入：')+error.message,true);}
+ finally{setCifBusy(false);}
+};
+$('applyZone').onclick=async()=>{
+ if(cifBusy||!c.customCrystal)return;setCifBusy(true);
+ try{
+  const uvw=['zoneU','zoneV','zoneW'].map(id=>$(id).value===''?NaN:Number($(id).value));
+  const next=await request({type:'customZone',crystal:uploadedCrystal,uvw});
+  uploadedCrystal={...uploadedCrystal,zones:[next]};assets.crystals.crystals=assets.crystals.crystals.filter(m=>!m.imported).concat(uploadedCrystal);
+  selectCrystal(uploadedCrystal);cifMessage(tr(`Applied zone ${next.label}.`,`已应用晶带轴 ${next.label}。`));
+ }catch(error){cifMessage(tr('Zone unchanged: ','晶带轴未更改：')+error.message,true);}
+ finally{setCifBusy(false);}
+};
+$('removeCif').onclick=()=>{
+ if(cifBusy)return;const active=!!c.customCrystal;assets.crystals.crystals=assets.crystals.crystals.filter(m=>!m.imported);uploadedCrystal=undefined;
+ if(active)selectCrystal(assets.crystals.crystals[0]);else sync();cifMessage(tr('Uploaded structure removed from this session.','已从本次会话移除上传结构。'));
+};
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>show(b.dataset.page);
 $('lang').onclick=()=>{cn=!cn;try{localStorage.setItem('ds-lang',cn?'zh':'en');}catch{}show(page);};
-$('mat').onchange=e=>{c.crystal=e.target.value;c.zone=assets.crystals.crystals.find(m=>m.id===c.crystal).zones[0].id;change('crystal',c.crystal);};
+$('mat').onchange=e=>selectCrystal(assets.crystals.crystals.find(m=>m.id===e.target.value));
 for(const [id,key,cast] of [['zone','zone',String],['aperture','aperture',String],['noise','noise',Number],['seed','seed',Number],['pixelSize','pixelSize',Number],['voltage','voltageKV',Number]])$(id).onchange=e=>change(key,cast(e.target.value));
 $('convergenceMode').onchange=e=>{
  if(e.target.value==='c2'&&c.c2Calibration?.voltageKV!==c.voltageKV)c={...c,c2Calibration:{referenceDiameterUm:null,referenceConvergenceMrad:null,voltageKV:c.voltageKV}};
