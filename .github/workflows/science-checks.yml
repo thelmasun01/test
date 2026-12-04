@@ -19,4 +19,5 @@ jobs:
           python-version: '3.13'
       - run: node --test tests/*.test.mjs
       - run: pip install -r diffraction-studio/local/requirements.txt
+      - run: python tests/cif_reference.py
       - run: python tests/export_regression.py

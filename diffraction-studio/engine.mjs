@@ -1,5 +1,5 @@
 // Shared by the browser worker and the Node-to-HDF5 exporter. No browser globals.
-export const VERSION='2.2.0';
+export const VERSION='2.3.0';
 export const S=128,N=256;
 export const DEFAULTS=Object.freeze({version:VERSION,crystal:'Al',zone:'001',aperture:'circular',stop:false,noise:1,seed:42,pixelSize:0.008,convergenceMrad:1,convergenceMode:'manual',c2Calibration:null,voltageKV:200,plateDiameter:40,origin:[127.3,128.2],dose:800000,normalizeDose:true});
 // Small-angle calibration: alpha [rad] = lambda [Å] * q [Å^-1].
@@ -10,7 +10,7 @@ export function diskRadius(c){
 export function convergenceAngle(c){
  if(c.version==='2.0.0')return c.radius*c.pixelSize*wavelength(c.voltageKV)*1000;
  if(c.convergenceMode==='c2'){
-  if(c.version!==VERSION)throw Error('C2 calibration requires v2.2 settings');
+  if(!['2.2.0',VERSION].includes(c.version))throw Error('C2 calibration requires v2.2 or newer settings');
   const ref=c.c2Calibration;
   if(!ref||![ref.referenceDiameterUm,ref.referenceConvergenceMrad].every(v=>Number.isFinite(v)&&v>0))throw Error('Enter a positive reference diameter and measured convergence semiangle.');
   if(ref.voltageKV!==c.voltageKV)throw Error('C2 calibration beam energy differs. Re-measure the reference at the selected energy.');
@@ -26,16 +26,31 @@ export function parseNpy(buffer){
  if(!header.includes("'<f8'")||!header.includes('(128, 128)')||!header.includes('False'))throw Error('Unexpected strain array');
  return new Float64Array(buffer.slice(offset));
 }
+const checkedCustom=new WeakSet();
+export function crystalFor(c,assets){
+ const custom=c.customCrystal;
+ if(custom){
+  if(c.version!==VERSION||!custom.imported||custom.id!==c.crystal)throw Error('Invalid uploaded crystal settings');
+  if(!checkedCustom.has(custom)){
+   if(!Array.isArray(custom.cell_A)||custom.cell_A.length!==6||!custom.cell_A.every(Number.isFinite)||!Array.isArray(custom.sites)||!custom.sites.length||custom.sites.length>1024||!custom.sites.every(s=>Number.isInteger(s.Z)&&s.Z>0&&s.Z<=118&&s.occupancy>0&&s.occupancy<=1&&Array.isArray(s.fractional)&&s.fractional.length===3&&s.fractional.every(Number.isFinite))||!Array.isArray(custom.zones)||custom.zones.length!==1)throw Error('Invalid uploaded crystal structure');
+   const z=custom.zones[0];
+   if(!Array.isArray(z.reflections)||!z.reflections.length||z.reflections.length>2500||!z.reflections.every(p=>[p.gx,p.gy,p.q,p.weight].every(Number.isFinite)&&p.q>=0&&p.weight>=0&&Array.isArray(p.hkl)&&p.hkl.length===3&&p.hkl.every(Number.isInteger)))throw Error('Invalid uploaded crystal reflections');
+   checkedCustom.add(custom);
+  }
+  return custom;
+ }
+ return assets.crystals.crystals.find(x=>x.id===c.crystal);
+}
 export function validate(c,assets){
- if(![VERSION,'2.1.0','2.0.0'].includes(c.version))throw Error('Settings version mismatch');
+ if(![VERSION,'2.2.0','2.1.0','2.0.0'].includes(c.version))throw Error('Settings version mismatch');
  if(![undefined,'manual','c2'].includes(c.convergenceMode))throw Error('Unknown convergence mode');
- if(c.convergenceMode==='c2'&&c.version!==VERSION)throw Error('C2 calibration requires v2.2 settings');
- const crystal=assets.crystals.crystals.find(x=>x.id===c.crystal),zone=crystal?.zones.find(x=>x.id===c.zone);
+ if(c.convergenceMode==='c2'&&!['2.2.0',VERSION].includes(c.version))throw Error('C2 calibration requires v2.2 or newer settings');
+ const crystal=crystalFor(c,assets),zone=crystal?.zones.find(x=>x.id===c.zone);
  if(!zone||!assets.apertures.presets[c.aperture])throw Error('Unknown crystal, zone or aperture');
  if(!Number.isInteger(c.seed)||c.seed<0||c.seed>4294967295)throw Error('Seed must be an unsigned 32-bit integer');
  if(![0,1,2].includes(c.noise)||typeof c.stop!=='boolean')throw Error('Invalid noise/stopper setting');
  if(!Number.isFinite(c.pixelSize)||c.pixelSize<.004||c.pixelSize>.012)throw Error('Detector sampling must be 0.004–0.012 Å⁻¹/px');
- const diameterValid=c.version===VERSION?Number.isFinite(c.plateDiameter)&&c.plateDiameter>=.1&&c.plateDiameter<=1000:[10,20,40,70].includes(c.plateDiameter);
+ const diameterValid=['2.2.0',VERSION].includes(c.version)?Number.isFinite(c.plateDiameter)&&c.plateDiameter>=.1&&c.plateDiameter<=1000:[10,20,40,70].includes(c.plateDiameter);
  if(!diameterValid)throw Error('Aperture diameter must be 0.1–1000 µm');
  if(!Number.isFinite(c.voltageKV)||c.voltageKV<60||c.voltageKV>300)throw Error('Invalid beam energy');
  if(c.version==='2.0.0'){
@@ -43,7 +58,7 @@ export function validate(c,assets){
  }else{
   const angle=convergenceAngle(c);
   if(!Number.isFinite(angle)||angle<.2||angle>5)throw Error(`Convergence semiangle must be 0.2–5 mrad; calculated value: ${Number.isFinite(angle)?Number(angle.toPrecision(6)):'invalid'} mrad. Adjust the aperture diameter or reference measurement.`);
-  if(c.radius!==undefined)throw Error('Use convergenceMrad instead of radius in v2.1/v2.2 settings');
+  if(c.radius!==undefined)throw Error('Use convergenceMrad instead of radius in v2.1 and newer settings');
   if(diskRadius(c)>32)throw Error('Derived radius exceeds 32 px. Reduce convergence or increase Å⁻¹/px.');
  }
  if(!Array.isArray(c.origin)||c.origin.length!==2||!c.origin.every(v=>Number.isFinite(v)&&v>=100&&v<=156))throw Error('Invalid origin');
@@ -101,7 +116,7 @@ export function sampling(c,zone,preset){
   minSeparationPx:separation,isolated:separation>2*radiusPx+2};
 }
 export function samplingMetadata(c,assets){
- const crystal=assets.crystals.crystals.find(x=>x.id===c.crystal);
+ const crystal=crystalFor(c,assets);
  return sampling(c,crystal.zones.find(x=>x.id===c.zone),assets.apertures.presets[c.aperture]);
 }
 export function frame(c,assets,sx,sy,{pixels=true}={}){
@@ -135,5 +150,5 @@ export function frame(c,assets,sx,sy,{pixels=true}={}){
 export function wavelength(kV){const V=kV*1000;return 12.264259/Math.sqrt(V*(1+.978466e-6*V));}
 export function calibration(caseId){return {case_id:caseId,shape:[S,S,N,N],dtype:'uint16',array_order:['scan_y','scan_x','detector_y','detector_x'],scan_units:'index',scan_x:'right',scan_y:'up; row 0 is bottom',detector_x:'right = sample +x',detector_y:'down = sample -y',pixel_centers:'integer, zero based',intensity_units:'linear synthetic counts, clipped to uint16',reference:'unstrained parent lattice of the candidate structures; no reference strip or ROI',strain_units:'dimensionless; tensor shear epsilon_xy (not engineering shear)',rotation_units:'radians; counterclockwise in sample x/y plane',visibility:'non-direct disks with >=80% of modeled transmitted area inside sensor and unblocked, expected integrated counts >=100; valid scan requires two non-collinear visible reciprocal vectors',grading:{centers_peaks:'detector pixels',zone:'symmetry-equivalent zone-axis families',strain:'percentage points (100 times dimensionless error)',rotation:'radians',coverage:'fraction of valid scan pixels'}};}
 export function publicCalibration(c,id){return {...calibration(id),reciprocal_pixel_Ainv:c.pixelSize};}
-export function candidateStructures(assets){return {reference:'unstrained parent cells',candidates:assets.crystals.crystals.map(({id,name,spacegroup,cell_A,direct_columns_A,sites,record,source,license,url})=>({id,name,spacegroup,cell_A,direct_columns_A,sites,record,source,license,url}))};}
+export function candidateStructures(assets,c={}){const list=assets.crystals.crystals.filter(x=>!x.imported);if(c.customCrystal)list.push(crystalFor(c,assets));return {reference:'unstrained parent cells',candidates:list.map(({id,name,spacegroup,cell_A,direct_columns_A,sites,record,source,license,url,imported})=>({id,name:imported?'Uploaded candidate':name,spacegroup,cell_A,direct_columns_A,sites,record,source,license,url}))};}
 export const TASK=`Analyze intensity.h5:/intensity (or intensity.npy) using calibration.json and candidates.json only. Recover phase, symmetry-equivalent zone family, aperture category (circular, fabricated 2-, 3-, or 4-ring), beamstopper presence, diffraction origin, visible non-direct disks, and full in-plane strain and rotation maps. Use the unstrained candidate parent lattice; there is no designated unstrained scan region. Do not assume any spatial strain shape.\nReturn case.json (case_id, phase, zone, aperture, beamstopper, origin_x_px, origin_y_px), peaks.csv (scan_y,scan_x,detector_y_px,detector_x_px), and maps.h5 datasets epsilon_xx,epsilon_yy,epsilon_xy,rotation_rad,valid, all shape (128,128). Strain is dimensionless tensor strain; positive tension; rotation is radians counterclockwise in the sample plane. Use the supplied axis order and visibility rule. Mark unsupported pixels invalid.\nCommon protocol for every model: one isolated run, 60 minutes wall time, 4 CPU cores, 16 GiB RAM, no GPU or network, local Python/NumPy/SciPy/h5py and other preinstalled analysis tools allowed. No access to the generator, design settings, private answers, or previous runs. Score detector positions in pixels, zone by symmetry-equivalent families, strain in percentage points, and valid coverage.\nFor a separate strain-only module test, the evaluator must supply the same independently validated measured/indexed reciprocal vectors to every model and omit phase/aperture scoring. This end-to-end package supplies the raw cube; it contains no evaluator reciprocal vectors.\n`;
