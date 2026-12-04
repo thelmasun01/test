@@ -10,7 +10,9 @@ The default convergence semiangle is **1 mrad** (about **4.98 px radius** at 200
 
 Use **Real-space scan position** x/y inputs or sliders (0–127), click the strain map, or use its arrow keys to update diffraction at that location. Coordinates are scan indices; x increases rightward and y upward. The scan position changes the selected local frame, not the full-cube configuration. Rapid slider edits coalesce to the newest position.
 
-New settings use version 2.1 and `convergenceMrad`. Old version-2.0 radius settings remain accepted and bitwise reproducible. Existing evaluator settings are not silently rewritten.
+Select **Calibrated C2 aperture** under **Convergence control** to enter a reference aperture diameter (µm) and its measured convergence semiangle (mrad). No measured value is prefilled. The selected diameter supports custom sizes and drives `α = αref × D / Dref`; the angle readout, disk radius and bullseye sampling warnings update together. For example, a measured 20 µm → 1 mrad reference predicts 40 µm → 2 mrad. This is a single-point estimate for unchanged optics, full aperture illumination and no other limiting aperture. Beam energy is locked while linked; switch to Manual mode to change it and re-enter the measurement. Returning to Manual keeps the last valid angle and makes diameter metadata only again.
+
+New settings use version 2.2 with `convergenceMode` and private `c2Calibration` reference data (diameter, measured semiangle and beam energy). The shared engine computes the linked angle for both preview and exports, and the settings JSON records the resolved angle. Missing/invalid references, results outside 0.2–5 mrad, excessive radius and overlapping disks are rejected without silently clamping. Calibration data stay out of the blind AI input. Version-2.0 radius and version-2.1 manual-angle settings remain supported. Existing evaluator settings are not silently rewritten.
 
 ## Full-size export
 

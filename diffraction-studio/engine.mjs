@@ -1,14 +1,23 @@
 // Shared by the browser worker and the Node-to-HDF5 exporter. No browser globals.
-export const VERSION='2.1.0';
+export const VERSION='2.2.0';
 export const S=128,N=256;
-export const DEFAULTS=Object.freeze({version:VERSION,crystal:'Al',zone:'001',aperture:'circular',stop:false,noise:1,seed:42,pixelSize:0.008,convergenceMrad:1,voltageKV:200,plateDiameter:40,origin:[127.3,128.2],dose:800000,normalizeDose:true});
+export const DEFAULTS=Object.freeze({version:VERSION,crystal:'Al',zone:'001',aperture:'circular',stop:false,noise:1,seed:42,pixelSize:0.008,convergenceMrad:1,convergenceMode:'manual',c2Calibration:null,voltageKV:200,plateDiameter:40,origin:[127.3,128.2],dose:800000,normalizeDose:true});
 // Small-angle calibration: alpha [rad] = lambda [Å] * q [Å^-1].
 // Legacy radius-based settings retain their exact v2.0 rendering semantics.
 export function diskRadius(c){
- return c.version==='2.0.0'?c.radius:c.convergenceMrad/(1000*wavelength(c.voltageKV)*c.pixelSize);
+ return c.version==='2.0.0'?c.radius:convergenceAngle(c)/(1000*wavelength(c.voltageKV)*c.pixelSize);
 }
 export function convergenceAngle(c){
- return c.version==='2.0.0'?c.radius*c.pixelSize*wavelength(c.voltageKV)*1000:c.convergenceMrad;
+ if(c.version==='2.0.0')return c.radius*c.pixelSize*wavelength(c.voltageKV)*1000;
+ if(c.convergenceMode==='c2'){
+  if(c.version!==VERSION)throw Error('C2 calibration requires v2.2 settings');
+  const ref=c.c2Calibration;
+  if(!ref||![ref.referenceDiameterUm,ref.referenceConvergenceMrad].every(v=>Number.isFinite(v)&&v>0))throw Error('Enter a positive reference diameter and measured convergence semiangle.');
+  if(ref.voltageKV!==c.voltageKV)throw Error('C2 calibration beam energy differs. Re-measure the reference at the selected energy.');
+  if(!Number.isFinite(c.plateDiameter)||c.plateDiameter<=0)throw Error('Enter a positive selected C2 aperture diameter.');
+  return ref.referenceConvergenceMrad*(c.plateDiameter/ref.referenceDiameterUm);
+ }
+ return c.convergenceMrad;
 }
 export function parseNpy(buffer){
  const bytes=new Uint8Array(buffer);const dv=new DataView(buffer);
@@ -18,18 +27,23 @@ export function parseNpy(buffer){
  return new Float64Array(buffer.slice(offset));
 }
 export function validate(c,assets){
- if(![VERSION,'2.0.0'].includes(c.version))throw Error('Settings version mismatch');
+ if(![VERSION,'2.1.0','2.0.0'].includes(c.version))throw Error('Settings version mismatch');
+ if(![undefined,'manual','c2'].includes(c.convergenceMode))throw Error('Unknown convergence mode');
+ if(c.convergenceMode==='c2'&&c.version!==VERSION)throw Error('C2 calibration requires v2.2 settings');
  const crystal=assets.crystals.crystals.find(x=>x.id===c.crystal),zone=crystal?.zones.find(x=>x.id===c.zone);
  if(!zone||!assets.apertures.presets[c.aperture])throw Error('Unknown crystal, zone or aperture');
  if(!Number.isInteger(c.seed)||c.seed<0||c.seed>4294967295)throw Error('Seed must be an unsigned 32-bit integer');
  if(![0,1,2].includes(c.noise)||typeof c.stop!=='boolean')throw Error('Invalid noise/stopper setting');
  if(!Number.isFinite(c.pixelSize)||c.pixelSize<.004||c.pixelSize>.012)throw Error('Detector sampling must be 0.004–0.012 Å⁻¹/px');
- if(![10,20,40,70].includes(c.plateDiameter)||!Number.isFinite(c.voltageKV)||c.voltageKV<60||c.voltageKV>300)throw Error('Invalid optical settings');
+ const diameterValid=c.version===VERSION?Number.isFinite(c.plateDiameter)&&c.plateDiameter>=.1&&c.plateDiameter<=1000:[10,20,40,70].includes(c.plateDiameter);
+ if(!diameterValid)throw Error('Aperture diameter must be 0.1–1000 µm');
+ if(!Number.isFinite(c.voltageKV)||c.voltageKV<60||c.voltageKV>300)throw Error('Invalid beam energy');
  if(c.version==='2.0.0'){
   if(!Number.isFinite(c.radius)||c.radius<16||c.radius>22)throw Error('Legacy radius must be 16–22 px');
  }else{
-  if(!Number.isFinite(c.convergenceMrad)||c.convergenceMrad<.2||c.convergenceMrad>5)throw Error('Convergence semiangle must be 0.2–5 mrad');
-  if(c.radius!==undefined)throw Error('Use convergenceMrad instead of radius in v2.1 settings');
+  const angle=convergenceAngle(c);
+  if(!Number.isFinite(angle)||angle<.2||angle>5)throw Error(`Convergence semiangle must be 0.2–5 mrad; calculated value: ${Number.isFinite(angle)?Number(angle.toPrecision(6)):'invalid'} mrad. Adjust the aperture diameter or reference measurement.`);
+  if(c.radius!==undefined)throw Error('Use convergenceMrad instead of radius in v2.1/v2.2 settings');
   if(diskRadius(c)>32)throw Error('Derived radius exceeds 32 px. Reduce convergence or increase Å⁻¹/px.');
  }
  if(!Array.isArray(c.origin)||c.origin.length!==2||!c.origin.every(v=>Number.isFinite(v)&&v>=100&&v<=156))throw Error('Invalid origin');

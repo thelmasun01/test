@@ -1,4 +1,4 @@
-import {DEFAULTS,S,N,VERSION,transmission,diskCenters,sampling,diskRadius,validate} from './engine.mjs';
+import {DEFAULTS,S,N,VERSION,transmission,diskCenters,sampling,diskRadius,convergenceAngle,validate} from './engine.mjs';
 import {npy,save} from './pack.mjs';
 import {saveSettings,localKit,streamExport} from './export.mjs';
 const $=id=>document.getElementById(id),worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'});
@@ -31,21 +31,42 @@ function sync(){
  $('mat').replaceChildren(...assets.crystals.crystals.map(m=>new Option(`${tr(m.name,m.zh)} · ${m.id}`,m.id)));$('mat').value=c.crystal;
  const m=assets.crystals.crystals.find(m=>m.id===c.crystal);$('zone').replaceChildren(...m.zones.map(z=>new Option(z.label,z.id)));$('zone').value=c.zone;
  $('cellInfo').textContent=`${m.spacegroup} · a=${m.cell_A[0].toFixed(5)} Å${m.id==='Ti'?` · c=${m.cell_A[2].toFixed(5)} Å`:''}`;
- for(const [id,key] of [['aperture','aperture'],['noise','noise'],['seed','seed'],['pixelSize','pixelSize'],['convergence','convergenceMrad'],['voltage','voltageKV'],['diameter','plateDiameter']]){
-  // Preserve an in-progress decimal such as "3." while typing the angle.
-  if(id!=='convergence'||document.activeElement!==$(id))$(id).value=c[key];
+ for(const [id,key] of [['aperture','aperture'],['noise','noise'],['seed','seed'],['pixelSize','pixelSize'],['voltage','voltageKV'],['diameter','plateDiameter']]){
+  // Preserve in-progress decimals while typing numeric controls.
+  if(document.activeElement!==$(id))$(id).value=c[key]??'';
  }$('stop').checked=c.stop;
  syncProbeControls();
  const old=$('reflection').value;$('reflection').replaceChildren(...zone().reflections.filter(p=>p.q>0&&p.gx>0&&p.q<.95).map(p=>new Option(`(${p.hkl.join(' ')})`,p.hkl.join(','))));
  if([...$('reflection').options].some(o=>o.value===old))$('reflection').value=old;
- $('convergenceRange').value=c.convergenceMrad;updateSampling();
+ syncCalibration();updateSampling();
  if(page==='work')render();if(page==='matrix')matrix();
 }
 function change(key,value){c={...c,[key]:value};caseId='case-'+crypto.randomUUID().replaceAll('-','').slice(0,12);sync();}
+function syncCalibration(){
+ const linked=c.convergenceMode==='c2',ref=c.c2Calibration;
+ $('convergenceMode').value=c.convergenceMode;$('c2Controls').hidden=!linked;
+ $('convergence').readOnly=linked;$('convergenceRange').hidden=linked;
+ $('voltage').disabled=linked;$('voltageHelp').hidden=!linked;
+ $('diameterLabel').textContent=linked?tr('Selected C2 aperture diameter · µm','当前 C2 光阑直径 · µm'):tr('Reference aperture diameter · µm (metadata only)','参考光阑直径 · µm（仅元数据）');
+ const physical=tr('Outer diameter of a single opening or bullseye pattern in the C2 (second condenser) aperture, not the diameter of the entire aperture plate. ','C2（第二聚光镜）光阑上单个开孔或牛眼图案的外径，并非整片光阑片的直径。');
+ $('diameterHelp').textContent=physical+(linked?tr('Changing this diameter updates the semiangle and diffraction disks using your reference measurement.','改变此直径将根据实测参考值更新会聚半角和衍射盘。'):tr('Metadata only in Manual mode; it does not change the diffraction pattern. Select Calibrated C2 aperture to link diameter and semiangle.','手动模式下仅记录元数据，不改变衍射图。选择 C2 光阑标定联动即可关联直径和会聚半角。'));
+ for(const [id,key] of [['calibrationDiameter','referenceDiameterUm'],['calibrationAngle','referenceConvergenceMrad']])if(document.activeElement!==$(id))$(id).value=ref?.[key]??'';
+ let angle;
+ try{
+  angle=convergenceAngle(c);
+  if(linked){
+   if(Number.isFinite(angle)&&angle>=.2&&angle<=5)c={...c,convergenceMrad:angle};
+   $('calibrationResult').textContent=tr(`At ${ref.voltageKV} kV: ${ref.referenceConvergenceMrad} × ${c.plateDiameter} / ${ref.referenceDiameterUm} = ${Number(angle.toPrecision(6))} mrad (estimated).`,`在 ${ref.voltageKV} kV 下：${ref.referenceConvergenceMrad} × ${c.plateDiameter} / ${ref.referenceDiameterUm} = ${Number(angle.toPrecision(6))} mrad（估计值）。`);
+  }
+ }catch(e){$('calibrationResult').textContent=tr(e.message,'请输入大于零的参考直径及该能量下的实测会聚半角。');}
+ if(linked||document.activeElement!==$('convergence'))$('convergence').value=Number.isFinite(angle)?Number(angle.toPrecision(10)):'';
+ if(!linked)$('convergenceRange').value=c.convergenceMrad;
+}
 function bitmap(data){const canvas=document.createElement('canvas');canvas.width=N;canvas.height=N;const g=canvas.getContext('2d'),im=g.createImageData(N,N);const colors=[[8,20,26],[20,41,49],[38,67,72],[67,95,89],[137,124,85],[215,164,100],[255,222,162]];
  for(let i=0;i<data.length;i++){const v=Math.min(5.999,Math.log1p(data[i])/Math.log(5001)*6),k=Math.floor(v),t=v-k;for(let j=0;j<3;j++)im.data[4*i+j]=colors[k][j]*(1-t)+colors[k+1][j]*t;im.data[4*i+3]=255;}g.putImageData(im,0,0);return canvas;}
 function paintPattern(canvas,result,overlay=false){const g=canvas.getContext('2d'),scale=canvas.width/N;g.imageSmoothingEnabled=false;g.drawImage(bitmap(result.data),0,0,canvas.width,canvas.height);if(overlay){g.strokeStyle='#70e0db';g.fillStyle='#9ff8ef';g.lineWidth=1.2;g.font=`${Math.max(9,canvas.width/55)}px monospace`;for(const p of result.coords){g.beginPath();g.arc((p.x+.5)*scale,(p.y+.5)*scale,(diskRadius(c)+1)*scale,0,2*Math.PI);g.stroke();g.fillText(p.hkl.join(' '),(p.x+diskRadius(c)+1)*scale,(p.y+.5)*scale);}}}
 function updateSampling(){
+ try{
  const info=sampling(c,zone(),assets.apertures.presets[c.aperture]);
  $('radiusValue').textContent=tr(`r = ${info.radiusPx.toFixed(2)} px`,`半径 ${info.radiusPx.toFixed(2)} px`);
  $('optics').textContent=tr(`Derived disk diameter: ${(info.radiusPx*2).toFixed(2)} pixels at ${c.voltageKV} kV.`,`推算衍射盘直径：${(info.radiusPx*2).toFixed(2)} 像素，${c.voltageKV} kV。`);
@@ -59,6 +80,10 @@ function updateSampling(){
  $('sampling').classList.toggle('warning',info.underResolved||!info.isolated);
  $('sampling').textContent=feature+' '+tr(`Closest disks ${info.minSeparationPx.toFixed(1)} px.`,`最近盘距 ${info.minSeparationPx.toFixed(1)} px。`);
  return info;
+ }catch{
+  $('radiusValue').textContent='—';$('optics').textContent='';$('sampling').textContent='';
+  $('resolutionWarning').hidden=true;$('resolutionWarning').textContent='';return null;
+ }
 }
 async function render(){
  const id=++renderId;lastFrame=undefined;
@@ -95,6 +120,7 @@ function drawMask(){const g=$('mask').getContext('2d'),im=g.createImageData(256,
 function compare(){const key=$('reflection').value,p=zone().reflections.find(p=>p.hkl.join(',')===key);if(!p)return;const z={reflections:[p]},blue=diskCenters(c,z,-.01)[0],red=diskCenters(c,z,.01)[0];$('comparison').innerHTML=`<div class="comparison-grid"><div><span>−1.00% · ${tr('blue','蓝色')}</span><b>x ${blue.x.toFixed(3)} px</b></div><div><span>+1.00% · ${tr('red','红色')}</span><b>x ${red.x.toFixed(3)} px</b></div></div><div class="shift">Δx = ${(red.x-blue.x).toFixed(3)} px · Δy = 0</div>`;}
 async function matrix(){
  const id=++renderId;$('cases').replaceChildren();
+ try{validate(c,assets);$('status').textContent='';}catch(e){$('status').textContent=e.message;return;}
  for(const aperture of Object.keys(assets.apertures.presets))for(const stop of [false,true]){
   const config={...c,aperture,stop},b=document.createElement('button');
   b.className='casecard';b.dataset.aperture=aperture;b.dataset.stop=String(stop);
@@ -115,7 +141,7 @@ function method(){const cards=[
  [tr('Local strain, fixed axes','局部应变，固定坐标'),tr('F = diag(1+εxx, 1) and g′ = F⁻ᵀg in the sample plane. εyy, tensor εxy and rotation are zero. The parent orientation is fixed at 13°; the petal azimuth never rotates the strain axis. Detector x is sample +x, detector y is sample −y. This is a prescribed local diffraction field, not a globally compatible displacement model.','样品平面采用 F = diag(1+εxx, 1)，g′ = F⁻ᵀg。εyy、张量 εxy 和旋转均为零。母晶取向固定为 13°，花瓣方位不会旋转应变轴。探测器 x 对应样品 +x，探测器 y 对应样品 −y。这是局部规定的衍射场，并非全局相容位移模型。')],
  [tr('Crystallographic references','晶体学参考'),tr('Gemmi expands the supplied CIF symmetry, occupancies and element symbols; ASE independently checks expanded sites and reciprocal metrics. Hexagonal directions [uvtw] convert to [u−t,v−t,w], so [10−10] is [210] and [11−20] is [110] after reduction. Reflections use three-index hkl.','Gemmi 展开原始 CIF 的对称性、占位率与元素；ASE 独立核对展开原子和倒易度量。六方晶向 [uvtw] 转为 [u−t,v−t,w]，因此 [10−10] 对应 [210]，[11−20] 约简为 [110]。反射使用三指数 hkl。')],
  [tr('Projected kinematic approximation','投影运动学近似'),tr('Reciprocal vectors and basis structure factors follow the framework of Ophus et al., Eqs. 1–4. Atomic weights here are explicitly heuristic: fZ(q)=Z exp(−0.18q²). This is not the Lobato/py4DSTEM intensity calculation, abTEM or multislice. The exact zone law selects projected reflections; thickness, dynamical scattering and Ewald excitation errors are omitted.','倒易矢量和基元结构因子采用 Ophus 等公式 1–4 的框架。原子权重明确为经验近似 fZ(q)=Z exp(−0.18q²)，不是 Lobato/py4DSTEM 强度计算，也不运行 abTEM 或 multislice。按精确晶带定律选择投影反射，不含厚度、动力学散射和 Ewald 激发误差。')],
- [tr('Fabricated aperture reconstruction','已制备光阑重建'),tr('2-, 3-, and 4-ring masks are estimated from Zeltmann Fig. 5, 40 µm examples. The centers and four aligned cardinal supports are opaque. Open radial bands are [(2j+1)/(2n),(2j+2)/(2n)], j=0…n−1. Full support width is estimated as 0.13R (uncertainty roughly 0.02R). No verified author CAD was located. The 10/20/40/70 µm selector records plate provenance only; it does not change normalized geometry or set convergence.','2、3、4 环掩膜根据 Zeltmann 图 5 的 40 µm 示例估计。中心及四个对齐的轴向支撑不透射。开放径向带为 [(2j+1)/(2n),(2j+2)/(2n)]，j=0…n−1。支撑全宽估计 0.13R（不确定性约 0.02R）。未找到经验证的作者 CAD。10/20/40/70 µm 仅记录光阑来源尺寸，不改变归一化几何或决定会聚角。')],
+ [tr('Fabricated aperture reconstruction','已制备光阑重建'),tr('2-, 3-, and 4-ring masks are estimated from Zeltmann Fig. 5, 40 µm examples. The centers and four aligned cardinal supports are opaque. Open radial bands are [(2j+1)/(2n),(2j+2)/(2n)], j=0…n−1. Full support width is estimated as 0.13R (uncertainty roughly 0.02R). No verified author CAD was located. Diameter is the outer size of one opening or bullseye pattern in the C2 aperture, not the whole plate. Manual mode records this size as metadata. Calibrated C2 mode uses your measured reference: α = αref × D / Dref. It assumes unchanged beam energy, lens settings and probe mode, full illumination, and no other limiting aperture. The estimate scales disk size; normalized ring geometry and total transmitted dose remain fixed.','2、3、4 环掩膜根据 Zeltmann 图 5 的 40 µm 示例估计。中心及四个对齐的轴向支撑不透射。开放径向带为 [(2j+1)/(2n),(2j+2)/(2n)]，j=0…n−1。支撑全宽估计 0.13R（不确定性约 0.02R）。未找到经验证的作者 CAD。直径指 C2 光阑上单个开孔或牛眼图案的外径，不是整片光阑片。手动模式仅记录尺寸；C2 标定模式根据实测参考值使用 α = α参考 × D / D参考。前提为束流能量、透镜设置和探针模式不变，光阑被充分照亮且无其他截束光阑。该估计缩放衍射盘，归一化环形几何和总透射剂量保持固定。')],
  [tr('Sampling, dose and noise','采样、剂量与噪声'),tr('A uniform incident wave gives a binary intensity template for each isolated disk. A 32× area-integrated mask preserves subpixel centers. The default convergence semiangle is 1 mrad, giving a 4.98 px radius at 200 kV and 0.008 Å⁻¹/px. Radius is α/(1000λΔq). Bullseye rings and supports below 2 pixels trigger a sampling warning; supersampling cannot recover unresolved final-pixel features. The warning uses the selected aperture geometry. Each disk is normalized to 800,000 × relative structure intensity counts before detector cropping and the fixed stopper. Background is 1.8 counts (0.2 behind the stopper). Noise uses four uniform variates with variance multiplier² × mean, an explicit counting-noise approximation. Exports are linear uint16; log scaling is display only.','均匀入射波下，各分离衍射盘采用二值强度模板。32 倍面积积分保留亚像素中心。默认会聚半角为 1 mrad，在 200 kV 和 0.008 Å⁻¹/px 下半径为 4.98 px。半径为 α/(1000λΔq)。根据所选光阑几何，当环或支撑宽度低于 2 像素时提示采样不足；超采样无法恢复最终像素中未分辨的特征。探测器截取及固定挡束器作用前，每个盘归一化为 800,000 × 相对结构强度计数。背景为 1.8，遮挡后为 0.2。噪声为四个均匀变量之和，方差为倍数² × 均值，是计数噪声近似。导出为线性 uint16，仅显示用对数。')],
  [tr('Visibility and blind evaluation','可见性与盲测'),tr('Observable non-direct disks retain at least 80% of their area in the detector and outside the stopper, with expected integrated counts ≥100. Valid scans have two non-collinear visible reciprocal vectors. Only the AI input folder is supplied to a model. Settings and private answers remain isolated. This public flower is a reproducible development/demo case; fresh withheld cases require independent private fields/parameters and isolated model runs.','可观测的非直射盘要求至少 80% 面积在探测器内且未遮挡，期望总计数 ≥100。有效扫描点需有两个不共线可见倒易矢量。模型仅接收 AI 输入目录，设计参数与私有答案隔离。公开花瓣是可复现开发演示；新保留测试需独立私有应变场、参数和隔离模型运行。')],
  [tr('Sources & attribution','来源与致谢'),`<a href="https://doi.org/10.1017/S1431927622000101">Ophus et al., Microscopy and Microanalysis (2022)</a><br><a href="${assets.apertures.source}">Zeltmann et al., Ultramicroscopy (2020), §3.4 / Fig. 5</a><br><a href="https://materialsproject.org">Materials Project</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a><br>${assets.crystals.crystals.map(m=>`<a href="${m.url}">${m.record} · ${m.id}</a>`).join(' / ')}<br>${tr('Derived cells and reflections from user-supplied MP CIFs; expanded and transformed here.','从用户提供的 MP CIF 派生晶胞和反射，经对称展开及坐标变换。')}`]
@@ -123,7 +149,13 @@ function method(){const cards=[
 for(const b of document.querySelectorAll('[data-page]'))b.onclick=()=>show(b.dataset.page);
 $('lang').onclick=()=>{cn=!cn;try{localStorage.setItem('ds-lang',cn?'zh':'en');}catch{}show(page);};
 $('mat').onchange=e=>{c.crystal=e.target.value;c.zone=assets.crystals.crystals.find(m=>m.id===c.crystal).zones[0].id;change('crystal',c.crystal);};
-for(const [id,key,cast] of [['zone','zone',String],['aperture','aperture',String],['noise','noise',Number],['seed','seed',Number],['pixelSize','pixelSize',Number],['voltage','voltageKV',Number],['diameter','plateDiameter',Number]])$(id).onchange=e=>change(key,cast(e.target.value));
+for(const [id,key,cast] of [['zone','zone',String],['aperture','aperture',String],['noise','noise',Number],['seed','seed',Number],['pixelSize','pixelSize',Number],['voltage','voltageKV',Number]])$(id).onchange=e=>change(key,cast(e.target.value));
+$('convergenceMode').onchange=e=>{
+ if(e.target.value==='c2'&&c.c2Calibration?.voltageKV!==c.voltageKV)c={...c,c2Calibration:{referenceDiameterUm:null,referenceConvergenceMrad:null,voltageKV:c.voltageKV}};
+ change('convergenceMode',e.target.value);
+};
+$('diameter').oninput=e=>change('plateDiameter',e.target.value===''?null:Number(e.target.value));
+for(const [id,key] of [['calibrationDiameter','referenceDiameterUm'],['calibrationAngle','referenceConvergenceMrad']])$(id).oninput=e=>change('c2Calibration',{...c.c2Calibration,[key]:e.target.value===''?null:Number(e.target.value),voltageKV:c.voltageKV});
 $('stop').onchange=e=>change('stop',e.target.checked);$('overlay').onchange=render;$('reflection').onchange=compare;
 function syncProbeControls(){
  $('scanX').value=x;$('scanY').value=y;$('scanXRange').value=x;$('scanYRange').value=y;
@@ -138,10 +170,10 @@ $('map').onclick=e=>{const r=e.target.getBoundingClientRect();probe(Math.floor((
 $('map').onkeydown=e=>{const step={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key];if(step){e.preventDefault();probe(x+step[0],y+step[1]);}};
 for(const id of ['scanX','scanXRange'])$(id).oninput=e=>{if(e.target.value!=='')probe(Number(e.target.value),y);};
 for(const id of ['scanY','scanYRange'])$(id).oninput=e=>{if(e.target.value!=='')probe(x,Number(e.target.value));};
-for(const id of ['convergence','convergenceRange'])$(id).oninput=e=>{if(e.target.value!=='')change('convergenceMrad',Number(e.target.value));};
+for(const id of ['convergence','convergenceRange'])$(id).oninput=e=>{if(c.convergenceMode==='manual')change('convergenceMrad',e.target.value===''?null:Number(e.target.value));};
 $('blue').onclick=()=>probe(minIndex%S,Math.floor(minIndex/S));$('red').onclick=()=>probe(maxIndex%S,Math.floor(maxIndex/S));
 $('reset').onclick=()=>{c={...DEFAULTS};x=64;y=32;$('overlay').checked=false;caseId='case-'+crypto.randomUUID().replaceAll('-','').slice(0,12);sync();};
-$('export').onclick=()=>{$('progress').textContent='';$('exportWarning').textContent=$('resolutionWarning').textContent;$('exportWarning').hidden=$('resolutionWarning').hidden;$('modal').showModal();};$('close').onclick=()=>{if(!busy)$('modal').close();};$('modal').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
+$('export').onclick=()=>{try{validate(c,assets);}catch(e){$('status').textContent=e.message;return;}$('progress').textContent='';$('exportWarning').textContent=$('resolutionWarning').textContent;$('exportWarning').hidden=$('resolutionWarning').hidden;$('modal').showModal();};$('close').onclick=()=>{if(!busy)$('modal').close();};$('modal').addEventListener('cancel',e=>{if(busy)e.preventDefault();});
 $('confDL').onclick=()=>saveSettings(c,caseId);$('kitDL').onclick=()=>runKit('both');
 $('frameDL').onclick=()=>{if(lastFrame)save(new Blob([npy(lastFrame.data,[N,N],'<u2')]),`${caseId}-frame-${y}-${x}.npy`);};
 function lock(value){busy=value;for(const b of $('modal').querySelectorAll('button'))if(b.id!=='cancel')b.disabled=value;$('cancel').hidden=!value;$('progressbar').hidden=!value;}
