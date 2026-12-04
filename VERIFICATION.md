@@ -1,5 +1,15 @@
 # Verification record — 2026-12-04
 
+## v2.1 convergence and scan controls
+
+- Fifteen JavaScript tests and the eight-frame HDF5 regression pass. Tests cover convergence units, beam-energy and detector-sampling scaling, all eight default aperture/stopper cases, selected-aperture sampling warnings, real-space strain selection and private/public export separation.
+- Default convergence semiangle is 1 mrad: radius 4.9841783804 pixels at 200 kV and 0.008 Å⁻¹/pixel, compared with the v2.0 default of 18 pixels. Legacy v2.0 circular and four-ring frames match their pre-change SHA-256 hashes bit for bit.
+- Local browser verified numeric and slider convergence edits, x/y inputs and sliders, map click and upward arrow navigation, synchronized pattern coordinates and strain/profile readouts, English/Chinese visible controls, and all eight matrix sampling labels. Four-ring sampling warns at 1 mrad (ring 0.62 px, support 0.65 px) and clears at 3.7 mrad (ring 2.31 px, support 2.40 px). Export dialog repeats the warning. No browser errors were logged.
+- Narrow (338 CSS px) and wide (950 CSS px) layouts have no document horizontal overflow; controls remain usable. Browser-downloaded v2.1 settings retain the convergence value and derived radius. The downloaded four-ring frame at (x=64,y=63) matches the Node exporter bitwise.
+- The full-cube and native folder-picker limits recorded below remain applicable; this update uses the same streaming/export paths. New convergence settings and sampling diagnostics are recorded only in design settings/private answers, not in the blind AI input metadata.
+
+## Initial v2.0 release
+
 - Both authoritative strain hashes verified. Shape (128,128), float64, min −0.01, max +0.01, mean 4.07e−20. Asymmetric checkpoints and bottom-up map orientation verified.
 - All three original CIFs read without writes. Gemmi expansion gives Al 4 / Fe 2 / Ti 2 sites. ASE independently agrees on site positions and reciprocal-cell metrics; generated d-spacings agree with Gemmi and ASE. FCC/BCC/hcp extinctions and analytic detector centers checked.
 - Twelve JavaScript regression tests pass: eight science/package tests plus four browser streaming contract tests. Eight-frame HDF5 regression passes. Both push and pull-request CI runs passed on GitHub (runs 47386353132 and 47386397445).

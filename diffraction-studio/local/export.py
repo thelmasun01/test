@@ -28,6 +28,8 @@ def main():
     if not 1<=count<=16384:raise ValueError('Frame count must be 1–16384')
     if not shutil.which('node'):raise RuntimeError('Install Node.js 20 or later')
     meta=json.loads(subprocess.check_output(['node',str(ROOT/'local/metadata.mjs'),str(a.settings),case_id]))
+    if meta['sampling']['underResolved']:
+        print('Warning: bullseye rings/supports are below 2 detector pixels; exports preserve this undersampling.',flush=True)
     if shutil.disk_usage(a.output.parent.resolve()).free < (2300000000 if count==16384 and a.mode!='truth' else 100000000):raise RuntimeError('Insufficient free disk space')
     a.output.mkdir(parents=True,exist_ok=False)
     ai=a.output/'ai-input';truth=a.output/'private-answer'
@@ -47,7 +49,7 @@ def main():
             maps={k:th.create_dataset(k,(128,128),dtype='u1' if k=='valid' else '<f8',fillvalue=0 if k=='valid' else np.nan) for k in ['epsilon_xx','epsilon_yy','epsilon_xy','rotation_rad','valid']}
             th.create_dataset('stopper_mask',data=np.array(meta['stopper'],dtype='u1').reshape(256,256));th.attrs['case_id']=case_id;th.attrs['complete']=False;th.attrs['scan_y']='up; row 0 is bottom';th.attrs['strain_units']='dimensionless tensor';th.attrs['rotation_units']='radians counterclockwise'
             csvfile=open(truth/'peaks.partial.csv','w',newline='');handles.append(csvfile);writer=csv.writer(csvfile);writer.writerow(['scan_y','scan_x','detector_y_px','detector_x_px','h','k','l','visible_fraction'])
-            (truth/'truth.json').write_text(json.dumps({'case_id':case_id,'config':meta['config'],'origin_px':meta['config']['origin'],'reference':'unstrained parent lattice','visibility':meta['calibration']['visibility'],'provenance':meta['provenance'],'engine_sha256':hashlib.sha256((ROOT/'engine.mjs').read_bytes()).hexdigest(),'regression_only':count!=16384},indent=2))
+            (truth/'truth.json').write_text(json.dumps({'case_id':case_id,'config':meta['config'],'sampling':meta['sampling'],'origin_px':meta['config']['origin'],'reference':'unstrained parent lattice','visibility':meta['calibration']['visibility'],'provenance':meta['provenance'],'engine_sha256':hashlib.sha256((ROOT/'engine.mjs').read_bytes()).hexdigest(),'regression_only':count!=16384},indent=2))
         indices=list(range(count))
         proc=subprocess.Popen(['node',str(ROOT/'local/frames.mjs'),str(a.settings),json.dumps(indices)],stdout=subprocess.PIPE)
         for i in range(count):

@@ -4,6 +4,14 @@ A buildless English/Chinese 4D-STEM benchmark designer. The existing repository 
 
 Run locally with `python3 scripts/serve.py`, then open **http://127.0.0.1:8766/test/diffraction-studio/**. No npm install or build is required. The browser uses a module worker for on-demand 256² frames from the exact 128² float64 flower. The eight cases combine circular / fabricated 2-, 3-, 4-ring masks with two stopper states. Scientific assumptions, axes, dose normalization and mask reconstruction uncertainties are visible in both languages.
 
+## Convergence and real-space position
+
+The default convergence semiangle is **1 mrad** (about **4.98 px radius** at 200 kV and 0.008 Å⁻¹/px). Change the semiangle with the number box or slider. Radius derives from the chosen angle, energy and detector sampling; it is no longer an independent setting. Under-resolved bullseye rings/supports produce a warning below 2 pixels in the controls, matrix and export dialog. Their sampling diagnostics are saved only with private truth. Very small disks can clip the fixed dose at uint16; the preview reports clipping. Overlapping disks are rejected because the model assumes isolated disks.
+
+Use **Real-space scan position** x/y inputs or sliders (0–127), click the strain map, or use its arrow keys to update diffraction at that location. Coordinates are scan indices; x increases rightward and y upward. The scan position changes the selected local frame, not the full-cube configuration. Rapid slider edits coalesce to the newest position.
+
+New settings use version 2.1 and `convergenceMrad`. Old version-2.0 radius settings remain accepted and bitwise reproducible. Existing evaluator settings are not silently rewritten.
+
 ## Full-size export
 
 From the workbench export dialog, download the evaluator-only settings JSON. Either stream the full 2 GiB NPY to a chosen folder in a supporting browser, or download the portable HDF5 exporter ZIP and follow RUN.txt. The fallback requires Node.js 20+ and Python 3.12+. In this repository:
