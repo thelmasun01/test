@@ -1,5 +1,11 @@
 # Verification record — 2026-12-04
 
+## Purple interface and coordinate markers
+
+- Removed the workbench intro/banner, repeated mask/source/sampling notes and redundant scan/optics prose. Crystal metadata is folded under Crystal details; the previously requested aperture definition remains in the keyboard-accessible information disclosure. Necessary validation, calibration, undersampling and export notices remain available.
+- Updated CSS and canvas display palettes to purple; the signed strain scale and compression/tension labels remain explicit. Added DOM/SVG corner markers for sample x/y and reciprocal qx/qy, including English/Chinese accessible definitions. Markers do not intercept map clicks or alter numeric exports. No engine or export schema change.
+- Browser checked at the default desktop viewport: both coordinate markers, map keyboard navigation, C2 20 µm / 1 mrad → 40 µm / 2 mrad, under-resolved four-ring warning, export warning, aperture definition disclosure, Chinese labels and eight case cards. No console errors. HTML IDs/control references checked; existing 25 JavaScript tests pass.
+
 ## v2.3 local CIF upload
 
 - Twenty-five JavaScript tests pass, including CIF syntax/ESDs, fcc systematic absences, mixed species, partial occupancy, symmetry closure/metric checks, periodic site deduplication, invalid/ambiguous input, custom-zone law and evaluator/AI separation. Imported Al reflections agree with the curated reference to 1e-10; older v2.0 frame hashes and v2.1/v2.2 compatibility remain intact.
